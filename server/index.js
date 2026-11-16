@@ -8,6 +8,22 @@ const json = (data, status=200) => Response.json(data,{status,headers:{'Cache-Co
 const fail = (message,status=400) => json({error:message},status);
 const bind = (db, query, ...args) => db.prepare(query).bind(...args);
 const field = (value, max=200) => typeof value === 'string' ? value.trim().slice(0,max) : '';
+const complianceFields = {manufacturer:200, country:120, manufacturerAddress:300, importer:300, safeUse:1200, shelfLife:200, registryUrl:1000};
+const registryHosts = new Set(['pub.fsa.gov.ru','tech.eaeunion.org','portal.eaeunion.org','rs.eaeunion.org']);
+
+function registryLink(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || !registryHosts.has(url.host)) return '';
+    const directRecord = url.hostname === 'pub.fsa.gov.ru'
+      ? /^\/(?:rds\/declaration|rss\/certificate)\/view\/[^/]+/.test(url.pathname)
+      : url.pathname !== '/';
+    return directRecord ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
 const validPhone = value => /^[+()\d -]+$/.test(value) && /^\d{10,15}$/.test(value.replace(/\D/g,''));
 const seedProduct = (db,p) => bind(db,'INSERT OR IGNORE INTO products (id,price,stock) VALUES (?,?,?)',p.id,p.price,p.stock);
 
@@ -24,7 +40,10 @@ async function catalog(db,includeHidden=false) {
       listings.push({...row,image:null,badge:'',...inventory.get(row.id)});
     }
   }
-  return includeHidden ? listings : listings.filter(item=>item.visible);
+  return (includeHidden ? listings : listings.filter(item=>item.visible)).map(({compliance,...item})=>({
+    ...item,
+    compliance:compliance ? JSON.parse(compliance) : {},
+  }));
 }
 
 async function saveListing(db,data) {
@@ -36,6 +55,11 @@ async function saveListing(db,data) {
   const volume = data.volume;
   const price = data.price;
   const stock = data.stock;
+  const compliance = Object.fromEntries(Object.entries(complianceFields).map(([key,length])=>[key,field(data[key],length)]));
+  if (compliance.registryUrl) {
+    compliance.registryUrl = registryLink(compliance.registryUrl);
+    if (!compliance.registryUrl) return fail('Укажите HTTPS-ссылку на запись об этом товаре в реестре Росаккредитации или ЕАЭС.');
+  }
   if (!name || !brand || !categories.some(c=>c.id===cat) || !viscosity || !spec ||
       typeof volume!=='number' || !Number.isFinite(volume) || volume<=0 || volume>1000 ||
       !Number.isInteger(price) || price<1 || price>10000000 ||
@@ -44,11 +68,11 @@ async function saveListing(db,data) {
   }
   const id = data.id || crypto.getRandomValues(new Uint32Array(1))[0]+1000;
   if (data.id && !productMap.has(id) && !(await bind(db,'SELECT id FROM listing_details WHERE id=?',id).first())) return fail('Товар не найден.',404);
-  const detailSql = 'INSERT INTO listing_details (id,name,brand,category,viscosity,volume,spec,visible) VALUES (?,?,?,?,?,?,?,?)';
+  const detailSql = 'INSERT INTO listing_details (id,name,brand,category,viscosity,volume,spec,visible,compliance) VALUES (?,?,?,?,?,?,?,?,?)';
   const inventorySql = 'INSERT INTO products (id,price,stock) VALUES (?,?,?)';
   await db.batch([
-    bind(db, data.id ? detailSql+' ON CONFLICT(id) DO UPDATE SET name=excluded.name, brand=excluded.brand, category=excluded.category, viscosity=excluded.viscosity, volume=excluded.volume, spec=excluded.spec, visible=excluded.visible' : detailSql,
-      id,name,brand,cat,viscosity,volume,spec,Number(data.visible)),
+    bind(db, data.id ? detailSql+' ON CONFLICT(id) DO UPDATE SET name=excluded.name, brand=excluded.brand, category=excluded.category, viscosity=excluded.viscosity, volume=excluded.volume, spec=excluded.spec, visible=excluded.visible, compliance=excluded.compliance' : detailSql,
+      id,name,brand,cat,viscosity,volume,spec,Number(data.visible),JSON.stringify(compliance)),
     bind(db,data.id ? inventorySql+' ON CONFLICT(id) DO UPDATE SET price=excluded.price, stock=excluded.stock' : inventorySql,id,price,stock),
   ]);
   return json({ok:true,id});
@@ -132,6 +156,10 @@ async function updateOrder(db, id, status) {
 async function api(request, env, path) {
   const db = env.DB;
   const method = request.method;
+  // Hosted D1 has no confirmed Russian data residency. Keep customer intake in local testing.
+  if (!env.LOCAL_DEMO && method==='POST' && ['/api/orders','/api/requests'].includes(path)) {
+    return fail('Демонстрационный магазин. Приём заказов и заявок закрыт.',503);
+  }
   const account = request.headers.get('oai-authenticated-user-id');
   const data = method === 'POST' ? await request.json().catch(()=>null) : null;
   if (method==='POST' && (!data || typeof data!=='object' || Array.isArray(data))) return fail('Некорректный запрос.');

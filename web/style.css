@@ -7,3 +7,24 @@ dialog{max-width:min(100vw - 24px,630px);width:100%;max-height:calc(100dvh - 26p
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
 .admin .inventory{grid-template-columns:minmax(110px,1fr) 105px 80px 92px auto;align-items:center}.new-listing{margin-bottom:12px}.checkbox{display:flex;align-items:center;gap:7px}.checkbox input{width:18px;min-height:18px;margin:0;accent-color:#bd8717}
 @media(max-width:550px){.admin .inventory{grid-template-columns:repeat(3,minmax(0,1fr))}.inventory button{grid-column:1/-1}}
+
+.demo-banner{background:var(--pale);padding:9px 0;font-size:.875rem}
+.demo-banner a,.checkout-note a,.legal-copy a{text-decoration:underline;text-underline-offset:3px}
+.demo-banner a{margin-left:.6rem;white-space:nowrap}
+.legal-footer,.legal-nav{display:flex;flex-wrap:wrap;gap:.65rem 1.25rem}
+.legal-footer a:hover,.legal-nav a:hover,.legal-nav a[aria-current=page]{text-decoration:underline;text-underline-offset:4px}
+.legal-header{background:var(--dark);color:#fff;padding:1rem 0}
+.legal-page{max-width:840px;padding-block:1.5rem 4rem}
+.legal-nav{margin-bottom:2rem;border-bottom:1px solid var(--line);padding-bottom:1rem}
+.legal-copy{line-height:1.6}
+.legal-copy h1{font-size:clamp(1.75rem,5vw,2.75rem);line-height:1.15;margin-bottom:1rem}
+.legal-copy h2{font-size:1.25rem;margin-top:1.25rem}
+.legal-copy p{margin:.65rem 0}
+.legal-copy dt{font-weight:700;margin-top:.75rem}
+.legal-copy dd{margin:0}
+.legal-notice{border-radius:var(--radius);padding:.75rem 1rem;background:var(--pale)}
+.legal-source{font-size:.9rem;color:var(--muted)}
+.consult-form .checkout-note{color:inherit}
+@media print{.legal-header,.legal-nav{display:none}.legal-page{width:100%;padding:0}}
+.product-info{min-width:0;margin:0;padding:.75rem;border:1px solid var(--line);border-radius:var(--radius)}
+.product-info legend{padding-inline:.35rem;font-weight:700}

@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#12161b">
   <title>AutoOil Premium — интернет-магазин автомасел</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/style.css?v=2">
-  <script type="module" src="/app.js?v=3"></script>
+  <link rel="stylesheet" href="/style.css?v=3">
+  <script type="module" src="/app.js?v=4"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -35,30 +35,31 @@
         <span class="logo-mark"><svg><use href="#drop"/></svg></span><span><strong>AUTO<span>OIL</span></strong><small>PREMIUM</small></span>
       </a>
       <nav id="nav" aria-label="Главное меню">
-        <a href="#catalog">Каталог</a><a href="#brands">Бренды</a><a href="#delivery">Доставка и оплата</a><a href="#contacts">Контакты</a>
+        <a href="#catalog">Каталог</a><a href="#brands">Бренды</a><a href="#delivery">Доставка и оплата</a><a href="/legal/seller">О магазине</a>
       </nav>
       <form class="search" id="search" role="search"><input type="search" id="query" aria-label="Поиск по каталогу" placeholder="Поиск по товарам…"><button aria-label="Искать"><svg><use href="#search-icon"/></svg></button></form>
       <div class="header-actions">
-        <button class="icon-button" id="account" aria-label="Мои заказы" title="Мои заказы"><svg><use href="#person"/></svg></button>
+        <button class="icon-button" id="account" aria-label="Тестовые заказы" title="Тестовые заказы"><svg><use href="#person"/></svg></button>
         <button class="icon-button basket" id="basket" aria-label="Корзина"><svg><use href="#cart"/></svg><span id="cart-count">0</span></button>
         <button class="icon-button menu" id="menu-button" aria-label="Меню" aria-expanded="false"><svg><use href="#menu"/></svg></button>
       </div>
     </div>
   </header>
   <main id="storefront">
+    <div class="demo-banner"><div class="wrap">Демонстрационный магазин. Продажи и приём заявок пока не открыты. <a href="/legal/seller">Сведения о продавце</a></div></div>
     <section class="hero">
       <div class="wrap hero-inner">
         <div class="hero-copy">
           <div class="eyebrow"><span></span> МАСЛА И ТЕХНИЧЕСКИЕ ЖИДКОСТИ</div>
           <h1>Надёжная защита<br> <em>вашего двигателя</em></h1>
-          <p>Моторные и трансмиссионные масла ведущих брендов. Подберём по допуску и типу автомобиля.</p>
+          <p>Моторные и трансмиссионные масла ведущих брендов. Сравните допуски, вязкость и объёмы.</p>
           <a class="button gold" href="#catalog">Перейти в каталог <svg><use href="#arrow"/></svg></a>
         </div>
       </div>
       <div class="hero-benefits"><div class="wrap benefits-grid">
         <div><svg><use href="#shield"/></svg><span><strong>Подбор по допускам</strong><small>По требованиям производителя</small></span></div>
         <div><svg><use href="#truck"/></svg><span><strong>Доставка и самовывоз</strong><small>Набережные Челны</small></span></div>
-        <div><svg><use href="#headset"/></svg><span><strong>Помощь с выбором</strong><small>Оставьте заявку на подбор</small></span></div>
+        <div><svg><use href="#headset"/></svg><span><strong>Помощь с выбором</strong><small>По инструкции автомобиля</small></span></div>
         <div><svg><use href="#tag"/></svg><span><strong>Оплата при получении</strong><small>Наличными или картой</small></span></div>
       </div></div>
     </section>
@@ -88,33 +89,29 @@
     <section class="consult" id="contacts">
       <div class="wrap consult-grid">
         <div>
-          <h2>Поможем <em>подобрать масло</em></h2>
-          <p>Укажите тип жидкости и данные автомобиля. Мы свяжемся с вами по указанному номеру.</p>
-          <div class="consult-benefits"><span><svg><use href="#headset"/></svg> Консультация по подбору</span><span><svg><use href="#shield"/></svg> Проверка допусков</span></div>
+          <h2>Как <em>подобрать масло</em></h2>
+          <p>Сверьте вязкость, спецификацию и допуск с руководством автомобиля.</p>
+          <a class="button gold" href="#catalog">Сравнить товары <svg><use href="#arrow"/></svg></a>
         </div>
         <form id="consult-form" class="consult-form">
-          <div class="form-grid">
-            <label>Ваше имя<input name="customer" placeholder="Как к вам обращаться" autocomplete="name" required minlength="2" maxlength="90"></label>
-            <label>Телефон<input name="phone" type="tel" placeholder="+7 (___) ___-__-__" autocomplete="tel" required maxlength="30"></label>
-          </div>
           <label>Что нужно подобрать?<select name="category" id="consult-category" required><option value="">Выберите категорию</option></select></label>
-          <label>Комментарий<textarea name="comment" placeholder="Марка, модель, год и двигатель" rows="2" maxlength="1000"></textarea></label>
-          <button class="button gold" type="submit">Отправить заявку <svg><use href="#arrow"/></svg></button>
+          <p class="checkout-note">Демонстрация формы без отправки данных. <a href="/legal/privacy">Обработка персональных данных</a></p>
+          <button class="button gold" type="submit">Проверить форму <svg><use href="#arrow"/></svg></button>
           <p class="form-status" role="status" hidden></p>
         </form>
       </div>
     </section>
     <section class="wrap delivery" id="delivery">
-      <div class="section-head"><div><h2>Доставка и оплата</h2><p>Демонстрационные условия магазина</p></div></div>
+      <div class="section-head"><div><h2>Доставка и оплата</h2><p>Пример расчёта. Тарифы и сроки продаж ещё не утверждены.</p></div></div>
       <div class="delivery-grid">
-        <div><svg><use href="#truck"/></svg><h3>Доставка по городу</h3><p>Набережные Челны, 490 ₽. Время доставки согласуется по телефону.</p></div>
-        <div><svg><use href="#person"/></svg><h3>Самовывоз</h3><p>Бесплатно. Адрес и часы выдачи уточняются при подтверждении заказа.</p></div>
-        <div><svg><use href="#tag"/></svg><h3>Оплата при получении</h3><p>Наличными или картой при выдаче заказа.</p></div>
+        <div><svg><use href="#truck"/></svg><h3>Доставка по городу</h3><p>Набережные Челны, 490 ₽. Условная стоимость для демонстрации расчёта.</p></div>
+        <div><svg><use href="#person"/></svg><h3>Самовывоз</h3><p>Бесплатно. Адрес и график появятся перед открытием магазина.</p></div>
+        <div><svg><use href="#tag"/></svg><h3>Оплата при получении</h3><p>Наличными или картой при выдаче заказа. При расчёте выдаётся кассовый чек.</p></div>
       </div>
     </section>
   </main>
   <main class="wrap admin" id="admin" hidden></main>
-  <footer class="footer"><div class="wrap footer-row"><a class="logo" href="/"><span class="logo-mark"><svg><use href="#drop"/></svg></span><span><strong>AUTO<span>OIL</span></strong><small>PREMIUM</small></span></a><p>AutoOil Premium · Демонстрационный ассортимент</p><a href="/admin">Управление магазином</a></div></footer>
+  <footer class="footer"><div class="wrap footer-row"><a class="logo" href="/"><span class="logo-mark"><svg><use href="#drop"/></svg></span><span><strong>AUTO<span>OIL</span></strong><small>PREMIUM</small></span></a><nav class="legal-footer" aria-label="Юридическая информация"><a href="/legal/seller">Сведения о продавце</a><a href="/legal/offer">Оферта</a><a href="/legal/returns">Возврат и претензии</a><a href="/legal/privacy">Персональные данные</a></nav><a href="/admin">Управление магазином</a></div></footer>
   <dialog id="dialog">
     <div class="dialog-head"><h2 id="dialog-title"></h2><button class="icon-button" id="dialog-close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
     <div id="dialog-body"></div>

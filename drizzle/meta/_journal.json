@@ -15,6 +15,13 @@
       "when": 1794794401000,
       "tag": "0001_listings",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1794830400000,
+      "tag": "0002_product_compliance",
+      "breakpoints": true
     }
   ]
 }

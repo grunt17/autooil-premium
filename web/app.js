@@ -8,8 +8,6 @@ const reference = id => '#' + String(id).slice(0,8).toUpperCase();
 const statusNames = {new:'Новый',confirmed:'Подтверждён',fulfilled:'Выполнен',cancelled:'Отменён'};
 let catalog = {products:[],categories:[],brands:[],shipping:{}};
 let cart = {};
-let orderKey = null;
-let requestKey = null;
 let loaded = false;
 let showAll = false;
 let toastTimer;
@@ -28,7 +26,6 @@ function setLocal(key,value) {
 }
 cart = readLocal('autooil-cart', {});
 if (!cart || typeof cart !== 'object' || Array.isArray(cart)) cart = {};
-orderKey = readLocal('autooil-order-key',null);
 const product = id => catalog.products.find(p=>p.id===Number(id));
 const category = id => catalog.categories.find(c=>c.id===id);
 const cartLines = () => Object.entries(cart).flatMap(([id,quantity])=>{
@@ -120,7 +117,6 @@ async function loadCatalog() {
   const hidden = Object.keys(cart).filter(id=>!product(id));
   if (hidden.length) {
     hidden.forEach(id=>delete cart[id]);
-    orderKey=null;
     syncCart();
     notify('Недоступные позиции удалены из корзины');
   }
@@ -143,7 +139,6 @@ function notify(text) {
 }
 function syncCart() {
   setLocal('autooil-cart',cart);
-  setLocal('autooil-order-key',orderKey);
   const count = Object.values(cart).reduce((sum,v)=>sum+(Number.isInteger(v)?v:0),0);
   $('cart-count').textContent = count;
   $('basket').setAttribute('aria-label',`Корзина, товаров: ${count}`);
@@ -159,7 +154,6 @@ function quantity(id,change) {
   }
   if (next) cart[id]=next;
   else delete cart[id];
-  orderKey = null;
   syncCart();
   return true;
 }
@@ -170,9 +164,20 @@ function modal(title,body) {
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
 }
+const productInfo = [
+  ['manufacturer','Изготовитель'],['country','Страна изготовления'],
+  ['manufacturerAddress','Адрес изготовителя'],['importer','Импортёр'],
+  ['safeUse','Применение, хранение и меры предосторожности'],
+  ['shelfLife','Срок годности / хранения'],
+];
+
 function details(item) {
+  const info = item.compliance || {};
   modal(item.name,`<div class="details"><div class="details-media">${picture(item)}</div><div>
-    <dl>${[['Бренд',item.brand],['Категория',category(item.category)?.name],['Вязкость / тип',item.viscosity],['Объём',item.volume+' л'],['Спецификация',item.spec],['Остаток',item.stock+' шт.']].map(([k,v])=>`<div><dt>${k}</dt><dd>${escape(v)}</dd></div>`).join('')}</dl>
+    <dl>${[['Бренд',item.brand],['Категория',category(item.category)?.name],['Вязкость / тип',item.viscosity],['Объём',item.volume+' л'],['Спецификация',item.spec],['Остаток',item.stock+' шт.'],...productInfo.map(([key,label])=>[label,info[key] || 'Данные готовятся'])].map(([k,v])=>`<div><dt>${k}</dt><dd>${escape(v)}</dd></div>`).join('')}</dl>
+    ${info.registryUrl
+      ? `<p class="checkout-note"><a href="${escape(info.registryUrl)}" target="_blank" rel="noopener noreferrer">Документ о соответствии в реестре</a></p>`
+      : '<p class="checkout-note">Сведения об обязательном подтверждении соответствия будут указаны перед продажей.</p>'}
     <p class="checkout-note">Сверьте спецификацию с руководством автомобиля перед покупкой. Изображение иллюстративное.</p>
     <p class="price">${money(item.price)}</p>${addButton(item,'gold')} <button data-action="cart" class="button outline">В корзину магазина ${icon('arrow')}</button>
     </div></div>`);
@@ -197,31 +202,21 @@ function openCart(focus) {
 }
 
 function updateCheckout(form) {
-  const method = form.elements.delivery.value;
-  const address = form.elements.address;
-  const city = form.elements.city;
-  const deliver = method==='courier';
-  address.required = deliver;
-  city.required = deliver;
-  address.closest('label').hidden = !deliver;
-  city.closest('label').hidden = !deliver;
-  $('order-total').textContent = money(subtotal()+catalog.shipping[method].price);
+  const shipping = catalog.shipping[form.elements.delivery.value];
+  $('order-total').textContent = money(subtotal()+shipping.price);
 }
-
 function checkout() {
-  if (!cartLines().length) return openCart();
-  modal('Оформление заказа',`<form class="stack" id="checkout-form">
-    <div class="form-grid"><label>Имя<input name="customer" autocomplete="name" minlength="2" maxlength="90" required></label>
-    <label>Телефон<input name="phone" type="tel" autocomplete="tel" placeholder="+7 (___) ___-__-__" maxlength="30" required></label></div>
+  const lines = cartLines();
+  if (!lines.length || lines.some(({item,quantity})=>quantity>item.stock)) return openCart();
+  modal('Тестовое оформление',`<form class="stack" id="checkout-form">
+    <p class="checkout-note">Демонстрация без оплаты и передачи данных. <a href="/legal/privacy">Обработка персональных данных</a></p>
+    <ul>${lines.map(({item,quantity})=>`<li>${displayName(item)} · ${item.volume} л × ${quantity} · ${money(item.price*quantity)}</li>`).join('')}</ul>
     <label>Способ получения<select name="delivery">${Object.entries(catalog.shipping).map(([id,s])=>opt(id,s.name+' · '+(s.price?money(s.price):'бесплатно'))).join('')}</select></label>
-    <label hidden>Город<input name="city" value="Набережные Челны" readonly></label>
-    <label hidden>Адрес<input name="address" autocomplete="street-address" placeholder="Улица, дом, квартира" maxlength="220"></label>
-    <p class="checkout-note">Оплата наличными или картой при получении.</p>
-    <label>Комментарий<textarea name="comment" rows="2" maxlength="1000"></textarea></label>
+    <p class="checkout-note">Пример расчёта с оплатой при получении.</p>
     <div class="subtotal"><span>Итого с доставкой</span><span id="order-total"></span></div>
-    <button type="submit" class="button gold">Подтвердить заказ</button>
-    <button type="button" class="plain" data-action="cart">Вернуться в корзину</button>
-    <p class="form-status" role="status" hidden></p></form>`);
+    <p class="checkout-note"><a href="/legal/offer" target="_blank" rel="noopener">Проект оферты</a> · <a href="/legal/returns" target="_blank" rel="noopener">Возврат и претензии</a></p>
+    <button type="submit" class="button gold">Создать тестовый заказ</button>
+    <button type="button" class="plain" data-action="cart">Вернуться в корзину</button></form>`);
   updateCheckout($('checkout-form'));
 }
 
@@ -234,54 +229,35 @@ function formStatus(form,text,error=false) {
 function pending(form,value) {
   form.querySelector('button[type="submit"]').disabled=value;
 }
-async function submitCheckout(form) {
-  pending(form,true);
-  formStatus(form,'Отправляем заказ…');
-  orderKey ||= crypto.randomUUID();
-  syncCart();
-  try {
-    const data = Object.fromEntries(new FormData(form));
-    const items = cartLines().map(({item,quantity})=>({id:item.id,quantity,price:item.price}));
-    const result = await api('orders',{...data,id:orderKey,items});
-    cart={};
-    orderKey=null;
-    syncCart();
-    modal('Заказ принят',`<div class="stack"><p class="success">${icon('check')} Заказ ${reference(result.id)} сохранён.</p><p>Сумма к оплате при получении — <strong>${money(result.total)}</strong>.</p><button class="button gold" data-action="account">Мои заказы</button></div>`);
-    await loadCatalog().catch(()=>{});
-  } catch (error) {
-    formStatus(form,error.message,true);
-    if (error.status===409) await loadCatalog().catch(()=>{});
-    if (error.status===401) form.querySelector('.form-status').insertAdjacentHTML('afterend','<a class="plain" href="/signin-with-chatgpt?return_to=/" target="_top">Войти через ChatGPT</a>');
-  } finally { pending(form,false); }
+function demoOrders() {
+  const orders = readLocal('autooil-demo-orders',[]);
+  return Array.isArray(orders) ? orders : [];
 }
-async function submitConsult(form) {
-  pending(form,true);
-  formStatus(form,'Отправляем заявку…');
-  requestKey ||= crypto.randomUUID();
-  try {
-    const data = Object.fromEntries(new FormData(form));
-    const result = await api('requests',{...data,id:requestKey});
-    form.reset();
-    requestKey=null;
-    formStatus(form,'Заявка '+reference(result.id)+' принята.');
-  } catch (error) { formStatus(form,error.message,true); }
-  finally { pending(form,false); }
+function submitCheckout(form) {
+  const delivery = catalog.shipping[form.elements.delivery.value];
+  const lines = cartLines();
+  if (!delivery || !lines.length) return openCart();
+  const items = lines.map(({item,quantity})=>({
+    name:item.name,viscosity:item.viscosity,volume:item.volume,price:item.price,quantity,
+  }));
+  const id = crypto.randomUUID();
+  const total = subtotal()+delivery.price;
+  setLocal('autooil-demo-orders',[{id,created_at:new Date().toISOString(),total,items:JSON.stringify(items)},...demoOrders()].slice(0,20));
+  cart={};
+  syncCart();
+  modal('Тестовый заказ',`<div class="stack"><p class="success">${icon('check')} Номер ${reference(id)}</p><p>Пример суммы к оплате — <strong>${money(total)}</strong>.</p><button class="button gold" data-action="account">Тестовые заказы</button></div>`);
+}
+function submitConsult(form) {
+  formStatus(form,'Форма проверена. Для открытого магазина здесь появится подтверждение отправки.');
 }
 
 function itemList(order) {
   return '<ul>'+JSON.parse(order.items).map(i=>`<li>${displayName(i)} · ${i.volume} л × ${i.quantity} · ${money(i.price*i.quantity)}</li>`).join('')+'</ul>';
 }
-async function openAccount() {
-  modal('Мои заказы','<p class="empty">Загружаем заказы…</p>');
-  const state = $('dialog-body').firstChild;
-  try {
-    const orders = await api('orders');
-    if (state!==$('dialog-body').firstChild) return;
-    $('dialog-body').innerHTML=orders.length?orders.map(order=>`<article class="record"><h3>${reference(order.id)} · ${escape(statusNames[order.status])}</h3><p>${date(order.created_at)} · ${money(order.total)}</p>${itemList(order)}</article>`).join(''):'<p class="empty">Здесь появятся оформленные заказы.</p>';
-  } catch(error) {
-    if (state!==$('dialog-body').firstChild) return;
-    $('dialog-body').innerHTML=`<div class="stack"><p>${escape(error.message)}</p>${error.status===401?'<a class="button gold" href="/signin-with-chatgpt?return_to=/" target="_top">Войти через ChatGPT</a>':''}</div>`;
-  }
+function openAccount() {
+  const orders = demoOrders();
+  const records = orders.map(order=>`<article class="record"><h3>${escape(reference(order.id))}</h3><p>${date(order.created_at)} · ${money(order.total)}</p>${itemList(order)}</article>`).join('');
+  modal('Тестовые заказы',records || '<p class="empty">Здесь появятся заказы, созданные в этом браузере.</p>');
 }
 
 function adminLogin() {
@@ -290,7 +266,17 @@ function adminLogin() {
 }
 function showAdmin() {
   const {orders,requests,products} = adminData;
-  const tabs = [['orders','Заказы'],['requests','Заявки'],['products','Цены и остатки']];
+  const tabs = [['orders','Заказы'],['requests','Заявки'],['products','Цены и остатки'],['launch','Запуск продаж']];
+  const launch = () => `<article class="record legal-copy">
+    <h3>Перед открытием продаж</h3>
+    <ol>
+      <li>Добавить реквизиты продавца, фактические условия самовывоза и доставки, канал для претензий и адрес возврата.</li>
+      <li>Для каждой позиции сверить изготовителя, импортёра, сведения с этикетки и ссылку на запись о подтверждении соответствия, если оно обязательно.</li>
+      <li>Организовать приём заказов и заявок с использованием баз данных в России, уточнить политику по фактической схеме обработки и подать уведомление в Роскомнадзор, если применимо.</li>
+      <li>Настроить выдачу кассовых чеков при расчёте, а для маркируемых позиций — приёмку по ЭДО, проверку кодов на кассе и передачу сведений о розничной продаже в «Честный знак».</li>
+      <li>Проверить подтверждение с номером заказа и передачу покупателю информации о возврате при выдаче товара.</li>
+    </ol>
+  </article>`;
   const ordersList = () => orders.map(o=>`<article class="record"><h3>${reference(o.id)} · ${escape(statusNames[o.status])} · ${money(o.total)}</h3>
     <p>${date(o.created_at)} · ${escape(o.customer)} · <a href="tel:${escape(o.phone.replace(/[^+\d]/g,''))}">${escape(o.phone)}</a></p>
     <p>${o.delivery==='courier'?'Доставка':'Самовывоз'} · ${escape(o.city)} ${escape(o.address)}</p>
@@ -303,13 +289,14 @@ function showAdmin() {
     products.map(p=>`<article class="inventory record"><strong>${displayName(p)} · ${p.volume} л</strong>
     <span>${money(p.price)}</span><span>${p.stock} шт.</span><span class="stock ${p.visible?'':'out'}">${p.visible?'На витрине':'Скрыт'}</span>
     <button class="button outline" data-edit-product="${p.id}">Редактировать</button></article>`).join('');
-  const content = {orders:ordersList,requests:requestList,products:productsList}[adminTab]();
+  const content = {orders:ordersList,requests:requestList,products:productsList,launch}[adminTab]();
   $('admin').innerHTML=`<div class="section-head"><h2>Управление магазином</h2><a class="plain" href="/">В магазин ${icon('arrow')}</a></div>
     <div class="tabs">${tabs.map(([name,label])=>`<button class="button outline ${adminTab===name?'current':''}" data-tab="${name}">${label}</button>`).join('')}<button class="button outline" data-action="refresh-admin">Обновить</button></div>
     ${content || '<p class="empty">Пока записей нет.</p>'}`;
 }
 function editListing(item) {
   const p = item || {name:'',brand:'',category:'engine',viscosity:'',volume:'',spec:'',price:'',stock:0,visible:1};
+  const info = p.compliance || {};
   modal(item?'Редактирование товара':'Новый товар',`<form id="listing-form" class="stack" data-id="${p.id || ''}">
     <label>Название<input name="name" required maxlength="100" value="${escape(p.name)}"></label>
     <div class="form-grid"><label>Бренд<input name="brand" required maxlength="45" value="${escape(p.brand)}"></label>
@@ -319,6 +306,11 @@ function editListing(item) {
     <label>Спецификация<input name="spec" required maxlength="125" value="${escape(p.spec)}"></label>
     <div class="form-grid"><label>Цена, ₽<input name="price" required type="number" min="1" max="10000000" value="${p.price}"></label>
     <label>Остаток, шт.<input name="stock" required type="number" min="0" max="99999" value="${p.stock}"></label></div>
+    <fieldset class="stack product-info"><legend>Сведения для покупателя</legend>
+      ${productInfo.map(([key,label])=>`<label>${label}<textarea name="${key}" rows="2">${escape(info[key])}</textarea></label>`).join('')}
+      <label>Ссылка на запись о соответствии в реестре<input name="registryUrl" type="url" maxlength="1000" placeholder="https://pub.fsa.gov.ru/…" value="${escape(info.registryUrl)}"></label>
+      <p class="checkout-note">Укажите ссылку на конкретную запись для товара, который подлежит обязательному подтверждению соответствия.</p>
+    </fieldset>
     <label class="checkbox"><input type="checkbox" name="visible" ${p.visible?'checked':''}> Показывать на витрине</label>
     <button type="submit" class="button gold">Сохранить товар</button><p class="form-status" role="status" hidden></p>
   </form>`);
@@ -383,8 +375,8 @@ document.addEventListener('click',event=>{
 document.addEventListener('submit',async event=>{
   const form=event.target;
   if (form.id==='search') {event.preventDefault();renderProducts();focusCatalog();}
-  if (form.id==='checkout-form') {event.preventDefault();await submitCheckout(form);}
-  if (form.id==='consult-form') {event.preventDefault();await submitConsult(form);}
+  if (form.id==='checkout-form') {event.preventDefault();submitCheckout(form);}
+  if (form.id==='consult-form') {event.preventDefault();submitConsult(form);}
   if (form.id==='admin-login') {
     event.preventDefault();
     adminKey=form.elements.key.value.trim();
