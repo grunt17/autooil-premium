@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="AutoOil Premium — моторные и трансмиссионные масла, технические жидкости и помощь с подбором.">
+  <meta name="theme-color" content="#12161b">
+  <title>AutoOil Premium — интернет-магазин автомасел</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="drop" viewBox="0 0 24 24"><path d="M12 2C10 6 5 11 5 15a7 7 0 1 0 14 0c0-4-5-9-7-13Z"/><path d="M8 15a4 4 0 0 0 4 4"/></symbol>
+    <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="7.4" r="3.5"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2Z"/></symbol>
+    <symbol id="cart" viewBox="0 0 24 24"><path d="M2 3h3l3 13h11l3-10H6"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2c3 2 6 3 9 3v6c0 5-4 9-9 11-5-2-9-6-9-11V5c3 0 6-1 9-3Z"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="truck" viewBox="0 0 24 24"><path d="M2 6h13v12H2zM15 9h4l3 4v5h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="headset" viewBox="0 0 24 24"><path d="M4 14v-3a8 8 0 0 1 16 0v5a4 4 0 0 1-4 4h-4"/><rect x="3" y="11" width="5" height="6" rx="1.5"/><rect x="16" y="11" width="5" height="6" rx="1.5"/></symbol>
+    <symbol id="tag" viewBox="0 0 24 24"><path d="M3 3h8l10 10-8 8L3 11Z"/><circle cx="7.5" cy="7.5" r="1"/></symbol>
+    <symbol id="gear" viewBox="0 0 24 24"><path d="m10 2-1 3-2 1-3-1-2 4 2 2v2l-2 2 2 4 3-1 2 1 1 3h4l1-3 2-1 3 1 2-4-2-2v-2l2-2-2-4-3 1-2-1-1-3Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="shift" viewBox="0 0 24 24"><path d="M5 4v16M12 4v16M19 4v9H5"/><circle cx="12" cy="4" r="2"/></symbol>
+    <symbol id="brake" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M5 4a10 10 0 0 0 0 16m14-16a10 10 0 0 1 0 16m-7-11v4m0 2h.01"/></symbol>
+    <symbol id="temp" viewBox="0 0 24 24"><path d="M9 15V5a3 3 0 0 1 6 0v10a5 5 0 1 1-6 0Zm3-6v9m6-11h3m-3 4h2"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+    <symbol id="menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  </svg>
+  <header class="header" id="top">
+    <div class="wrap header-row">
+      <a class="logo" href="/" aria-label="AutoOil Premium — главная">
+        <span class="logo-mark"><svg><use href="#drop"/></svg></span><span><strong>AUTO<span>OIL</span></strong><small>PREMIUM</small></span>
+      </a>
+      <nav id="nav" aria-label="Главное меню">
+        <a href="#catalog">Каталог</a><a href="#brands">Бренды</a><a href="#delivery">Доставка и оплата</a><a href="#contacts">Контакты</a>
+      </nav>
+      <form class="search" id="search" role="search"><input type="search" id="query" aria-label="Поиск по каталогу" placeholder="Поиск по товарам…"><button aria-label="Искать"><svg><use href="#search-icon"/></svg></button></form>
+      <div class="header-actions">
+        <button class="icon-button" id="account" aria-label="Мои заказы" title="Мои заказы"><svg><use href="#person"/></svg></button>
+        <button class="icon-button basket" id="basket" aria-label="Корзина"><svg><use href="#cart"/></svg><span id="cart-count">0</span></button>
+        <button class="icon-button menu" id="menu-button" aria-label="Меню" aria-expanded="false"><svg><use href="#menu"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <main id="storefront">
+    <section class="hero">
+      <div class="wrap hero-inner">
+        <div class="hero-copy">
+          <div class="eyebrow"><span></span> МАСЛА И ТЕХНИЧЕСКИЕ ЖИДКОСТИ</div>
+          <h1>Надёжная защита<br> <em>вашего двигателя</em></h1>
+          <p>Моторные и трансмиссионные масла ведущих брендов. Подберём по допуску и типу автомобиля.</p>
+          <a class="button gold" href="#catalog">Перейти в каталог <svg><use href="#arrow"/></svg></a>
+        </div>
+      </div>
+      <div class="hero-benefits"><div class="wrap benefits-grid">
+        <div><svg><use href="#shield"/></svg><span><strong>Подбор по допускам</strong><small>По требованиям производителя</small></span></div>
+        <div><svg><use href="#truck"/></svg><span><strong>Доставка и самовывоз</strong><small>Набережные Челны</small></span></div>
+        <div><svg><use href="#headset"/></svg><span><strong>Помощь с выбором</strong><small>Оставьте заявку на подбор</small></span></div>
+        <div><svg><use href="#tag"/></svg><span><strong>Оплата при получении</strong><small>Наличными или картой</small></span></div>
+      </div></div>
+    </section>
+    <section class="category-section">
+      <div class="wrap">
+        <div class="section-head"><div><h2>Популярные категории</h2><p>Выберите нужный тип масла или технической жидкости</p></div></div>
+        <div class="category-grid" id="categories"></div>
+      </div>
+    </section>
+    <section class="wrap catalog-section" id="catalog">
+      <div class="section-head"><div><h2>Каталог автомасел</h2><p>Фильтруйте по бренду, вязкости и типу жидкости</p></div><button class="plain" id="all-products">Все товары <svg><use href="#arrow"/></svg></button></div>
+      <div class="filter-bar">
+        <label><span>Категория</span><select id="category-filter"><option value="">Все категории</option></select></label>
+        <label><span>Бренд</span><select id="brand-filter"><option value="">Все бренды</option></select></label>
+        <label><span>Вязкость</span><select id="viscosity-filter"><option value="">Любая вязкость</option></select></label>
+        <label><span>Сортировка</span><select id="sort"><option value="">По каталогу</option><option value="ascending">Сначала дешевле</option><option value="descending">Сначала дороже</option><option value="name">По названию</option></select></label>
+        <button id="reset" class="plain" type="button" hidden>Сбросить</button>
+      </div>
+      <div id="products" aria-live="polite"><p class="empty">Загружаем каталог…</p></div>
+    </section>
+    <section class="brands-section" id="brands">
+      <div class="wrap">
+        <div class="section-head"><div><h2>Популярные бренды</h2><p>Нажмите на бренд, чтобы увидеть его товары</p></div></div>
+        <div class="brand-grid" id="brand-grid"></div>
+      </div>
+    </section>
+    <section class="consult" id="contacts">
+      <div class="wrap consult-grid">
+        <div>
+          <h2>Поможем <em>подобрать масло</em></h2>
+          <p>Укажите тип жидкости и данные автомобиля. Мы свяжемся с вами по указанному номеру.</p>
+          <div class="consult-benefits"><span><svg><use href="#headset"/></svg> Консультация по подбору</span><span><svg><use href="#shield"/></svg> Проверка допусков</span></div>
+        </div>
+        <form id="consult-form" class="consult-form">
+          <div class="form-grid">
+            <label>Ваше имя<input name="customer" placeholder="Как к вам обращаться" autocomplete="name" required minlength="2" maxlength="90"></label>
+            <label>Телефон<input name="phone" type="tel" placeholder="+7 (___) ___-__-__" autocomplete="tel" required maxlength="30"></label>
+          </div>
+          <label>Что нужно подобрать?<select name="category" id="consult-category" required><option value="">Выберите категорию</option></select></label>
+          <label>Комментарий<textarea name="comment" placeholder="Марка, модель, год и двигатель" rows="2" maxlength="1000"></textarea></label>
+          <button class="button gold" type="submit">Отправить заявку <svg><use href="#arrow"/></svg></button>
+          <p class="form-status" role="status" hidden></p>
+        </form>
+      </div>
+    </section>
+    <section class="wrap delivery" id="delivery">
+      <div class="section-head"><div><h2>Доставка и оплата</h2><p>Демонстрационные условия магазина</p></div></div>
+      <div class="delivery-grid">
+        <div><svg><use href="#truck"/></svg><h3>Доставка по городу</h3><p>Набережные Челны, 490 ₽. Время доставки согласуется по телефону.</p></div>
+        <div><svg><use href="#person"/></svg><h3>Самовывоз</h3><p>Бесплатно. Адрес и часы выдачи уточняются при подтверждении заказа.</p></div>
+        <div><svg><use href="#tag"/></svg><h3>Оплата при получении</h3><p>Наличными или картой при выдаче заказа.</p></div>
+      </div>
+    </section>
+  </main>
+  <main class="wrap admin" id="admin" hidden></main>
+  <footer class="footer"><div class="wrap footer-row"><a class="logo" href="/"><span class="logo-mark"><svg><use href="#drop"/></svg></span><span><strong>AUTO<span>OIL</span></strong><small>PREMIUM</small></span></a><p>AutoOil Premium · Демонстрационный ассортимент</p><a href="/admin">Управление магазином</a></div></footer>
+  <dialog id="dialog">
+    <div class="dialog-head"><h2 id="dialog-title"></h2><button class="icon-button" id="dialog-close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
+    <div id="dialog-body"></div>
+  </dialog>
+  <div id="toast" role="status" class="toast" hidden></div>
+</body>
+</html>
