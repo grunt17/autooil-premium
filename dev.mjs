@@ -5,7 +5,9 @@ import {DatabaseSync} from 'node:sqlite';
 import {Readable} from 'node:stream';
 const {default:worker} = await import('./dist/server/index.js');
 const db = new DatabaseSync(process.env.STORE_DEV_DATABASE || '.dev.sqlite');
-if (!db.prepare("SELECT name FROM sqlite_master WHERE name='orders'").get()) db.exec(await readFile('drizzle/0000_store.sql','utf8'));
+for (const [table,migration] of [['orders','0000_store'],['listing_details','0001_listings']]) {
+  if (!db.prepare('SELECT name FROM sqlite_master WHERE name=?').get(table)) db.exec(await readFile('drizzle/'+migration+'.sql','utf8'));
+}
 const adapt = (sql, args=[]) => {
   const statement = db.prepare(sql);
   return {bind:(...values)=>adapt(sql,values), first:()=>statement.get(...args), all:()=>({results:statement.all(...args)}), run:()=>({meta:statement.run(...args)})};

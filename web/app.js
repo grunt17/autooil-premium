@@ -117,6 +117,13 @@ async function loadCatalog() {
   catalog = await api('catalog');
   if (!loaded) renderFilters();
   loaded = true;
+  const hidden = Object.keys(cart).filter(id=>!product(id));
+  if (hidden.length) {
+    hidden.forEach(id=>delete cart[id]);
+    orderKey=null;
+    syncCart();
+    notify('Недоступные позиции удалены из корзины');
+  }
   renderProducts();
 }
 
@@ -292,13 +299,44 @@ function showAdmin() {
   const requestList = () => requests.map(r=>`<article class="record"><h3>${reference(r.id)} · ${r.status==='new'?'Новая':'Обработана'}</h3>
     <p>${date(r.created_at)} · ${escape(r.customer)} · <a href="tel:${escape(r.phone.replace(/[^+\d]/g,''))}">${escape(r.phone)}</a></p><p>${escape(category(r.category)?.name || r.category)}</p><p>${escape(r.comment)}</p>
     <div class="actions"><button class="button outline" data-request="${r.id}" data-status="${r.status==='new'?'fulfilled':'new'}">${r.status==='new'?'Отметить обработанной':'Вернуть в новые'}</button></div></article>`).join('');
-  const productsList = () => products.map(p=>`<form class="inventory record" data-inventory="${p.id}"><strong>${displayName(p)} · ${p.volume} л</strong>
-    <label>Цена, ₽<input name="price" type="number" min="1" max="10000000" value="${p.price}" required></label>
-    <label>Остаток, шт.<input name="stock" type="number" min="0" max="99999" value="${p.stock}" required></label><button class="button dark" type="submit">Сохранить</button></form>`).join('');
+  const productsList = () => `<button class="button gold new-listing" data-edit-product="new">Добавить товар</button>`+
+    products.map(p=>`<article class="inventory record"><strong>${displayName(p)} · ${p.volume} л</strong>
+    <span>${money(p.price)}</span><span>${p.stock} шт.</span><span class="stock ${p.visible?'':'out'}">${p.visible?'На витрине':'Скрыт'}</span>
+    <button class="button outline" data-edit-product="${p.id}">Редактировать</button></article>`).join('');
   const content = {orders:ordersList,requests:requestList,products:productsList}[adminTab]();
   $('admin').innerHTML=`<div class="section-head"><h2>Управление магазином</h2><button class="plain" data-action="logout">Выйти</button></div>
     <div class="tabs">${tabs.map(([name,label])=>`<button class="button outline ${adminTab===name?'current':''}" data-tab="${name}">${label}</button>`).join('')}<button class="button outline" data-action="refresh-admin">Обновить</button></div>
     ${content || '<p class="empty">Пока записей нет.</p>'}`;
+}
+function editListing(item) {
+  const p = item || {name:'',brand:'',category:'engine',viscosity:'',volume:'',spec:'',price:'',stock:0,visible:1};
+  modal(item?'Редактирование товара':'Новый товар',`<form id="listing-form" class="stack" data-id="${p.id || ''}">
+    <label>Название<input name="name" required maxlength="100" value="${escape(p.name)}"></label>
+    <div class="form-grid"><label>Бренд<input name="brand" required maxlength="45" value="${escape(p.brand)}"></label>
+    <label>Категория<select name="category">${catalog.categories.map(c=>opt(c.id,c.name)).join('')}</select></label></div>
+    <div class="form-grid"><label>Вязкость / тип<input name="viscosity" required maxlength="25" value="${escape(p.viscosity)}"></label>
+    <label>Объём, л<input name="volume" required type="number" step="any" min="0.01" max="1000" value="${p.volume}"></label></div>
+    <label>Спецификация<input name="spec" required maxlength="125" value="${escape(p.spec)}"></label>
+    <div class="form-grid"><label>Цена, ₽<input name="price" required type="number" min="1" max="10000000" value="${p.price}"></label>
+    <label>Остаток, шт.<input name="stock" required type="number" min="0" max="99999" value="${p.stock}"></label></div>
+    <label class="checkbox"><input type="checkbox" name="visible" ${p.visible?'checked':''}> Показывать на витрине</label>
+    <button type="submit" class="button gold">Сохранить товар</button><p class="form-status" role="status" hidden></p>
+  </form>`);
+  $('listing-form').elements.category.value=p.category;
+}
+async function saveListing(form) {
+  pending(form,true);
+  const data=Object.fromEntries(new FormData(form));
+  for (const key of ['volume','price','stock']) data[key]=form.elements[key].valueAsNumber;
+  if (form.dataset.id) data.id=Number(form.dataset.id);
+  data.visible=form.elements.visible.checked;
+  try {
+    await api('admin/product',data,true);
+    await loadAdmin();
+    $('dialog').close();
+    notify('Товар сохранён');
+  } catch(error) {formStatus(form,error.message,true);}
+  finally {pending(form,false);}
 }
 async function loadAdmin() {
   adminData = await api('admin/data',null,true);
@@ -335,6 +373,9 @@ document.addEventListener('click',event=>{
   if (d.action==='catalog') { $('dialog').close(); focusCatalog(); }
   if (d.action==='logout') { adminKey=''; adminData=null; adminLogin(); }
   if (d.action==='refresh-admin') loadAdmin().catch(error=>notify(error.message));
+  if (d.editProduct) {
+    editListing(adminData.products.find(p=>p.id===Number(d.editProduct)));
+  }
   if (d.tab) { adminTab=d.tab;showAdmin(); }
   if (d.order) adminMutation('order',{id:d.order,status:d.status},button);
   if (d.request) adminMutation('request',{id:d.request,status:d.status},button);
@@ -353,10 +394,7 @@ document.addEventListener('submit',async event=>{
     catch(error) {adminKey='';formStatus(form,error.message,true);}
     finally {pending(form,false);}
   }
-  if (form.dataset.inventory) {
-    event.preventDefault();
-    await adminMutation('product',{id:Number(form.dataset.inventory),price:form.elements.price.valueAsNumber,stock:form.elements.stock.valueAsNumber},form.querySelector('button'),false);
-  }
+  if (form.id==='listing-form') {event.preventDefault();await saveListing(form);}
 });
 document.addEventListener('change',event=>{
   if (event.target.form?.id==='checkout-form' && event.target.name==='delivery') updateCheckout(event.target.form);

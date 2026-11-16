@@ -11,10 +11,47 @@ const field = (value, max=200) => typeof value === 'string' ? value.trim().slice
 const validPhone = value => /^[+()\d -]+$/.test(value) && /^\d{10,15}$/.test(value.replace(/\D/g,''));
 const seedProduct = (db,p) => bind(db,'INSERT OR IGNORE INTO products (id,price,stock) VALUES (?,?,?)',p.id,p.price,p.stock);
 
-async function catalog(db) {
-  const {results} = await db.prepare('SELECT id, price, stock FROM products').all();
-  const inventory = new Map(results.map(row => [row.id,row]));
-  return products.map(p => ({...p,...inventory.get(p.id)}));
+async function catalog(db,includeHidden=false) {
+  const [inventoryResult,listingResult] = await Promise.all([
+    db.prepare('SELECT id, price, stock FROM products').all(),
+    db.prepare('SELECT * FROM listing_details ORDER BY id').all(),
+  ]);
+  const inventory = new Map(inventoryResult.results.map(row => [row.id,row]));
+  const details = new Map(listingResult.results.map(row => [row.id,row]));
+  const listings = products.map(p=>({...p,visible:1,...details.get(p.id),...inventory.get(p.id)}));
+  for (const row of listingResult.results) {
+    if (!productMap.has(row.id) && inventory.has(row.id)) {
+      listings.push({...row,image:null,badge:'',...inventory.get(row.id)});
+    }
+  }
+  return includeHidden ? listings : listings.filter(item=>item.visible);
+}
+
+async function saveListing(db,data) {
+  const name = field(data.name,100);
+  const brand = field(data.brand,45);
+  const cat = field(data.category,30);
+  const viscosity = field(data.viscosity,25);
+  const spec = field(data.spec,125);
+  const volume = data.volume;
+  const price = data.price;
+  const stock = data.stock;
+  if (!name || !brand || !categories.some(c=>c.id===cat) || !viscosity || !spec ||
+      typeof volume!=='number' || !Number.isFinite(volume) || volume<=0 || volume>1000 ||
+      !Number.isInteger(price) || price<1 || price>10000000 ||
+      !Number.isInteger(stock) || stock<0 || stock>99999 || typeof data.visible!=='boolean') {
+    return fail('Проверьте характеристики товара, цену и остаток.');
+  }
+  const id = data.id || crypto.getRandomValues(new Uint32Array(1))[0]+1000;
+  if (data.id && !productMap.has(id) && !(await bind(db,'SELECT id FROM listing_details WHERE id=?',id).first())) return fail('Товар не найден.',404);
+  const detailSql = 'INSERT INTO listing_details (id,name,brand,category,viscosity,volume,spec,visible) VALUES (?,?,?,?,?,?,?,?)';
+  const inventorySql = 'INSERT INTO products (id,price,stock) VALUES (?,?,?)';
+  await db.batch([
+    bind(db, data.id ? detailSql+' ON CONFLICT(id) DO UPDATE SET name=excluded.name, brand=excluded.brand, category=excluded.category, viscosity=excluded.viscosity, volume=excluded.volume, spec=excluded.spec, visible=excluded.visible' : detailSql,
+      id,name,brand,cat,viscosity,volume,spec,Number(data.visible)),
+    bind(db,data.id ? inventorySql+' ON CONFLICT(id) DO UPDATE SET price=excluded.price, stock=excluded.stock' : inventorySql,id,price,stock),
+  ]);
+  return json({ok:true,id});
 }
 
 async function adminAuthorized(request, env) {
@@ -43,7 +80,7 @@ async function checkout(db, account, data) {
   const address = delivery==='pickup' ? '' : field(data.address,220);
   if (customer.length < 2 || !validPhone(phone)) return fail('Проверьте имя и номер телефона.');
   if (!delivery || !city || (delivery==='courier' && !address)) return fail('Укажите способ получения и адрес доставки.');
-  if (!Array.isArray(data.items) || data.items.length < 1 || data.items.length > products.length) return fail('Добавьте товары в корзину.');
+  if (!Array.isArray(data.items) || data.items.length < 1 || data.items.length > 30) return fail('Добавьте товары в корзину.');
   const current = new Map((await catalog(db)).map(p => [p.id,p]));
   const seen = new Set();
   const items = [];
@@ -56,7 +93,7 @@ async function checkout(db, account, data) {
     seen.add(p.id);
     items.push({id:p.id,name:p.name,viscosity:p.viscosity,volume:p.volume,price:p.price,quantity:count});
     changes.push(seedProduct(db,p));
-    changes.push(bind(db,'UPDATE products SET stock=CASE WHEN price=? THEN stock-? ELSE -1 END WHERE id=?',p.price,count,p.id));
+    changes.push(bind(db,'UPDATE products SET stock=CASE WHEN price=? AND NOT EXISTS (SELECT 1 FROM listing_details WHERE id=products.id AND visible=0) THEN stock-? ELSE -1 END WHERE id=?',p.price,count,p.id));
   }
   const total = items.reduce((sum,item)=>sum+item.price*item.quantity,shipping[delivery].price);
   changes.push(bind(db,'INSERT INTO orders (id,account,created_at,customer,phone,city,address,delivery,payment,comment,items,total) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -95,7 +132,10 @@ async function api(request, env, path) {
   const account = request.headers.get('oai-authenticated-user-id');
   const data = method === 'POST' ? await request.json().catch(()=>null) : null;
   if (method==='POST' && (!data || typeof data!=='object' || Array.isArray(data))) return fail('Некорректный запрос.');
-  if (method==='GET' && path==='/api/catalog') return json({products:await catalog(db),categories,brands,shipping});
+  if (method==='GET' && path==='/api/catalog') {
+    const items = await catalog(db);
+    return json({products:items,categories,brands:[...new Set([...brands,...items.map(p=>p.brand)])],shipping});
+  }
   if (path==='/api/orders') {
     if (!account) return fail('Войдите в аккаунт, чтобы оформлять и просматривать заказы.',401);
     if (method==='POST') return checkout(db,account,data);
@@ -118,15 +158,11 @@ async function api(request, env, path) {
       const [orders,requests,items] = await Promise.all([
         db.prepare('SELECT id,created_at,status,customer,phone,city,address,delivery,comment,items,total FROM orders ORDER BY created_at DESC LIMIT 100').all(),
         db.prepare('SELECT * FROM requests ORDER BY created_at DESC LIMIT 100').all(),
-        catalog(db),
+        catalog(db,true),
       ]);
       return json({orders:orders.results,requests:requests.results,products:items});
     }
-    if (method==='POST' && path==='/api/admin/product') {
-      if (!productMap.has(data.id) || !Number.isInteger(data.price) || data.price<1 || data.price>10000000 || !Number.isInteger(data.stock) || data.stock<0 || data.stock>99999) return fail('Проверьте цену и остаток.');
-      await bind(db,'INSERT INTO products (id,price,stock) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET price=excluded.price, stock=excluded.stock',data.id,data.price,data.stock).run();
-      return json({ok:true});
-    }
+    if (method==='POST' && path==='/api/admin/product') return saveListing(db,data);
     if (method==='POST' && path==='/api/admin/order' && orderIdPattern.test(data.id || '') && statuses.includes(data.status) && data.status!=='new') return updateOrder(db,data.id,data.status);
     if (method==='POST' && path==='/api/admin/request' && orderIdPattern.test(data.id || '') && ['new','fulfilled'].includes(data.status)) {
       const result = await bind(db,'UPDATE requests SET status=? WHERE id=?',data.status,data.id).run();
@@ -151,7 +187,7 @@ export default {
     const [type,content] = asset;
     const headers = {'Content-Type':type,'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin',
       'Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'",
-      'Cache-Control':type.startsWith('text/html')?'no-cache':'public, max-age=300'};
+      'Cache-Control':!type.startsWith('image/')?'no-cache':'public, max-age=300'};
     return new Response(request.method==='HEAD'?null:Uint8Array.from(atob(content),c=>c.charCodeAt(0)),{headers});
   },
 };
