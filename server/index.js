@@ -14,11 +14,9 @@ const registryHosts = new Set(['pub.fsa.gov.ru','tech.eaeunion.org','portal.eaeu
 function registryLink(value) {
   try {
     const url = new URL(value);
-    if (url.protocol !== 'https:' || url.username || url.password || !registryHosts.has(url.host)) return '';
-    const directRecord = url.hostname === 'pub.fsa.gov.ru'
-      ? /^\/(?:rds\/declaration|rss\/certificate)\/view\/[^/]+/.test(url.pathname)
-      : url.pathname !== '/';
-    return directRecord ? url.href : '';
+    if (url.protocol!=='https:' || url.username || url.password || !registryHosts.has(url.host)) return '';
+    if (url.host==='pub.fsa.gov.ru' && !/^\/(?:rds\/declaration|rss\/certificate)\/view\/[^/]+/.test(url.pathname)) return '';
+    return url.pathname==='/' && !url.search ? '' : url.href;
   } catch {
     return '';
   }
@@ -156,9 +154,10 @@ async function updateOrder(db, id, status) {
 async function api(request, env, path) {
   const db = env.DB;
   const method = request.method;
-  // Hosted D1 has no confirmed Russian data residency. Keep customer intake in local testing.
-  if (!env.LOCAL_DEMO && method==='POST' && ['/api/orders','/api/requests'].includes(path)) {
-    return fail('Демонстрационный магазин. Приём заказов и заявок закрыт.',503);
+  // The hosted preview has no verified Russian data region. Only the local QA
+  // adapter supplies the typed flag for synthetic fixtures.
+  if (env.LOCAL_DEMO!==true && method==='POST' && (path==='/api/orders' || path==='/api/requests')) {
+    return fail('Приём заказов и заявок пока закрыт.',403);
   }
   const account = request.headers.get('oai-authenticated-user-id');
   const data = method === 'POST' ? await request.json().catch(()=>null) : null;

@@ -58,7 +58,7 @@ function card(item) {
     <button class="product-media" data-product="${item.id}" aria-label="О товаре ${escape(item.name)}">${picture(item)}</button>
     <button class="product-title" data-product="${item.id}">${displayName(item)}</button>
     <p class="product-meta">${escape(item.spec)} · ${item.volume} л</p>
-    <p class="stock ${item.stock?'':'out'}">${item.stock?'В наличии':'Под заказ через заявку на подбор'}</p>
+    <p class="stock ${item.stock?'':'out'}">${item.stock?'Пример наличия':'Недоступно'}</p>
     <p class="price">${money(item.price)}</p>${addButton(item)}</article>`;
 }
 
@@ -101,7 +101,6 @@ function renderFilters() {
   $('category-filter').insertAdjacentHTML('beforeend',opt('transmission','Трансмиссионные масла')+catalog.categories.map(c=>opt(c.id,c.name)).join(''));
   $('brand-filter').insertAdjacentHTML('beforeend',catalog.brands.map(b=>opt(b)).join(''));
   $('viscosity-filter').insertAdjacentHTML('beforeend',[...new Set(catalog.products.map(p=>p.viscosity))].sort().map(v=>opt(v)).join(''));
-  $('consult-category').insertAdjacentHTML('beforeend',catalog.categories.map(c=>opt(c.id,c.name)).join(''));
   const categoryIcons = ['drop','gear','shift','gear','brake','temp'];
   $('categories').innerHTML = catalog.categories.slice(0,6).map((c,index)=>`<button class="category" data-category="${c.id}">
     <img src="/assets/category-${index}.webp" alt="" width="180" height="112"><span class="category-icon">${icon(categoryIcons[index])}</span>
@@ -196,7 +195,7 @@ function openCart(focus) {
     <div class="quantity"><button data-minus="${item.id}" aria-label="Уменьшить количество">−</button><span>${quantity}</span><button data-plus="${item.id}" aria-label="Увеличить количество" ${quantity>=Math.min(item.stock,99)?'disabled':''}>+</button></div>
     <strong>${money(item.price*quantity)}</strong><button class="icon-button" data-remove="${item.id}" aria-label="Удалить ${escape(item.name)}">${icon('close')}</button></div>`).join('')}
     <div class="subtotal"><span>Товары</span><span>${money(subtotal())}</span></div>
-    <button class="button gold" data-action="checkout" ${changed?'disabled':''}>Оформить заказ ${icon('arrow')}</button>
+    <button class="button gold" data-action="checkout" ${changed?'disabled':''}>Тестовое оформление ${icon('arrow')}</button>
     ${changed?'<p class="stock out">Скорректируйте количество по доступным остаткам.</p>':''}`);
   if (focus) document.querySelector(focus)?.focus();
 }
@@ -247,9 +246,6 @@ function submitCheckout(form) {
   syncCart();
   modal('Тестовый заказ',`<div class="stack"><p class="success">${icon('check')} Номер ${reference(id)}</p><p>Пример суммы к оплате — <strong>${money(total)}</strong>.</p><button class="button gold" data-action="account">Тестовые заказы</button></div>`);
 }
-function submitConsult(form) {
-  formStatus(form,'Форма проверена. Для открытого магазина здесь появится подтверждение отправки.');
-}
 
 function itemList(order) {
   return '<ul>'+JSON.parse(order.items).map(i=>`<li>${displayName(i)} · ${i.volume} л × ${i.quantity} · ${money(i.price*i.quantity)}</li>`).join('')+'</ul>';
@@ -270,8 +266,9 @@ function showAdmin() {
   const launch = () => `<article class="record legal-copy">
     <h3>Перед открытием продаж</h3>
     <ol>
+      <li>Сверить вид деятельности продавца с перечнем по постановлению № 725 и подать уведомление Роспотребнадзору до начала деятельности, если оно требуется.</li>
       <li>Добавить реквизиты продавца, фактические условия самовывоза и доставки, канал для претензий и адрес возврата.</li>
-      <li>Для каждой позиции сверить изготовителя, импортёра, сведения с этикетки и ссылку на запись о подтверждении соответствия, если оно обязательно.</li>
+      <li>Для каждой позиции сверить изготовителя, импортёра, сведения с этикетки и ссылку на запись о подтверждении соответствия, если оно обязательно. Подготовить фотографии, которые продавец вправе использовать.</li>
       <li>Организовать приём заказов и заявок с использованием баз данных в России, уточнить политику по фактической схеме обработки и подать уведомление в Роскомнадзор, если применимо.</li>
       <li>Настроить выдачу кассовых чеков при расчёте, а для маркируемых позиций — приёмку по ЭДО, проверку кодов на кассе и передачу сведений о розничной продаже в «Честный знак».</li>
       <li>Проверить подтверждение с номером заказа и передачу покупателю информации о возврате при выдаче товара.</li>
@@ -376,7 +373,6 @@ document.addEventListener('submit',async event=>{
   const form=event.target;
   if (form.id==='search') {event.preventDefault();renderProducts();focusCatalog();}
   if (form.id==='checkout-form') {event.preventDefault();submitCheckout(form);}
-  if (form.id==='consult-form') {event.preventDefault();submitConsult(form);}
   if (form.id==='admin-login') {
     event.preventDefault();
     adminKey=form.elements.key.value.trim();

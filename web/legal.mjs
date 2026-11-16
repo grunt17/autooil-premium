@@ -14,7 +14,7 @@ export const legalPages = {
     title: 'Проект публичной оферты',
     body: `
       <h2>Оформление заказа</h2>
-      <p>Покупатель выбирает товар и количество, проверяет цену в рублях, условия получения и полную стоимость заказа. После получения заказа продавец предоставляет подтверждение с номером заказа и способом просмотра его условий.</p>
+      <p>В действующей оферте продавец укажет срок действия предложения и момент заключения договора. Покупатель выбирает товар и количество, проверяет цену в рублях, условия получения и полную стоимость заказа. После получения заказа продавец предоставляет подтверждение с номером заказа и способом просмотра его условий.</p>
       <h2>Доставка и оплата</h2>
       <p>До заказа покупателю сообщаются стоимость доставки, место самовывоза, доступные сроки и способы оплаты. При оплате при получении расчёт оформляется кассовым чеком.</p>
       <h2>Товары и возврат</h2>
@@ -32,7 +32,7 @@ export const legalPages = {
       <p>Покупатель вправе предъявить требования по статьям 18–24 Закона РФ «О защите прав потребителей». Если продавец требует вернуть товар с недостатком, возврат производится за его счёт.</p>
       <h2>Как направить обращение</h2>
       <p>Укажите номер заказа или иное подтверждение покупки, товар и требование. Электронная почта, почтовый адрес для претензий и адрес для возврата появятся в разделе <a href="/legal/seller">«Сведения о продавце»</a> до открытия продаж.</p>
-      <p class="legal-source"><a href="https://www.consultant.ru/document/cons_doc_LAW_305/1525b1a2f037db240c8e6a749619f86e53857f13/">Статья 26.1 Закона о защите прав потребителей</a> · <a href="https://www.ksrf.ru/doc/KSRFDecision889199.pdf">Постановление КС РФ от 17.02.2026 № 7-П</a></p>`,
+      <p class="legal-source"><a href="https://www.consultant.ru/document/cons_doc_LAW_305/1525b1a2f037db240c8e6a749619f86e53857f13/">Статья 26.1 Закона о защите прав потребителей</a> · <a href="https://www.consultant.ru/document/cons_doc_LAW_526704/">Постановление КС РФ от 17.02.2026 № 7-П</a></p>`,
   },
   'privacy': {
     title: 'Обработка персональных данных',
@@ -51,7 +51,7 @@ export function renderLegalPage(page) {
     `<a href="/legal/${slug}"${entry === page ? ' aria-current="page"' : ''}>${entry.title}</a>`).join('');
   return `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
-<title>${page.title} — AutoOil Premium</title><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css?v=3"></head>
+<title>${page.title} — AutoOil Premium</title><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css?v=4"></head>
 <body><header class="legal-header"><div class="wrap"><a class="plain" href="/">← Вернуться в магазин</a></div></header>
 <main class="wrap legal-page"><nav class="legal-nav" aria-label="Документы магазина">${nav}</nav>
 <article class="legal-copy"><h1>${page.title}</h1><p class="legal-notice">Закрытая демонстрационная витрина. Продажи и приём заявок пока не открыты.</p>${page.body}</article></main></body></html>`;
