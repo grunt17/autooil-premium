@@ -40,7 +40,7 @@ const subtotal = () => cartLines().reduce((sum,{item,quantity})=>sum+item.price*
 async function api(path,data,admin=false) {
   const headers = {'Accept':'application/json'};
   if (data) headers['Content-Type'] = 'application/json';
-  if (admin) headers.Authorization = 'Bearer '+adminKey;
+  if (admin && adminKey) headers.Authorization = 'Bearer '+adminKey;
   const response = await fetch('/api/'+path,{headers,method:data?'POST':'GET',body:data?JSON.stringify(data):undefined});
   const result = await response.json().catch(()=>null);
   if (!response.ok || !result) {
@@ -304,7 +304,7 @@ function showAdmin() {
     <span>${money(p.price)}</span><span>${p.stock} шт.</span><span class="stock ${p.visible?'':'out'}">${p.visible?'На витрине':'Скрыт'}</span>
     <button class="button outline" data-edit-product="${p.id}">Редактировать</button></article>`).join('');
   const content = {orders:ordersList,requests:requestList,products:productsList}[adminTab]();
-  $('admin').innerHTML=`<div class="section-head"><h2>Управление магазином</h2><button class="plain" data-action="logout">Выйти</button></div>
+  $('admin').innerHTML=`<div class="section-head"><h2>Управление магазином</h2><a class="plain" href="/">В магазин ${icon('arrow')}</a></div>
     <div class="tabs">${tabs.map(([name,label])=>`<button class="button outline ${adminTab===name?'current':''}" data-tab="${name}">${label}</button>`).join('')}<button class="button outline" data-action="refresh-admin">Обновить</button></div>
     ${content || '<p class="empty">Пока записей нет.</p>'}`;
 }
@@ -371,7 +371,6 @@ document.addEventListener('click',event=>{
   if (d.action==='checkout') checkout();
   if (d.action==='account') openAccount();
   if (d.action==='catalog') { $('dialog').close(); focusCatalog(); }
-  if (d.action==='logout') { adminKey=''; adminData=null; adminLogin(); }
   if (d.action==='refresh-admin') loadAdmin().catch(error=>notify(error.message));
   if (d.editProduct) {
     editListing(adminData.products.find(p=>p.id===Number(d.editProduct)));
@@ -421,8 +420,12 @@ if (location.pathname.replace(/\/$/,'')==='/admin') {
   $('storefront').hidden=true;
   $('admin').hidden=false;
   $('top').hidden=true;
-  adminLogin();
+  $('admin').innerHTML='<p class="empty">Проверяем доступ…</p>';
   loadCatalog().catch(()=>{});
+  loadAdmin().catch(error=>{
+    if (error.status===401) adminLogin();
+    else $('admin').innerHTML=`<p class="empty">${escape(error.message)} <a class="plain" href="/admin">Повторить</a></p>`;
+  });
 } else {
   loadCatalog().catch(error=>{
     $('products').innerHTML=`<p class="empty">${escape(error.message)} <button class="plain" id="retry">Повторить</button></p>`;

@@ -55,6 +55,9 @@ async function saveListing(db,data) {
 }
 
 async function adminAuthorized(request, env) {
+  const owner = env.STORE_OWNER_EMAIL?.toLowerCase().trim();
+  const visitor = request.headers.get('oai-authenticated-user-email')?.toLowerCase().trim();
+  if (owner && visitor && owner===visitor && request.headers.has('oai-authenticated-user-id')) return true;
   const key = env.STORE_ADMIN_KEY;
   const supplied = request.headers.get('Authorization');
   if (!key || !supplied?.startsWith('Bearer ') || supplied.length > 512) return false;
