@@ -32,7 +32,13 @@ dialog{max-width:min(100vw - 24px,630px);width:100%;max-height:calc(100dvh - 26p
 .contact-strip{display:flex;justify-content:space-between;align-items:center;gap:12px 24px;border-bottom:1px solid #ffffff24;padding-block:17px}
 .contact-strip h2{color:#fff;font-size:17px}
 .contact-actions{display:flex;flex-wrap:wrap;gap:8px}
-.contact-actions .button{background:#232831;color:#f7ce68;border-color:#454945;font-size:13px;padding:8px 13px}
-.contact-actions .button:hover{background:#343d46;border-color:var(--gold)}
-.contact-actions span{color:#f1f2f4;font-weight:600}
+.footer .contact-actions .button{min-height:44px;gap:8px;border:1px solid #ffffff24;padding:9px 14px;color:#fff;font-size:13px;font-weight:750;transition:background .2s ease}
+.contact-actions .button svg{width:19px;height:19px}
+.contact-actions .contact-mark{fill:currentColor;stroke:none}
+.footer .contact-whatsapp{background:#137849}
+.footer .contact-whatsapp:hover{background:#108557}
+.footer .contact-telegram{background:#176eaa}
+.footer .contact-telegram:hover{background:#127aba}
+.footer .contact-actions .contact-call{width:44px;padding:0;background:var(--gold);color:#171b20;border-color:transparent}
+.footer .contact-actions .contact-call:hover{background:#ffdc87}
 @media(max-width:650px){.contact-strip{align-items:flex-start;flex-direction:column}}

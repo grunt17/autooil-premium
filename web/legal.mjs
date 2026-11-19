@@ -3,7 +3,7 @@ export const legalPages = {
     title: 'Контакты магазина',
     body: `
       <p>Свяжитесь с AutoOil Premium, чтобы уточнить наличие, подобрать масло, согласовать получение или задать вопрос о заказе.</p>
-      <p><a href="tel:+79950093945">+7 995 009-39-45</a> · <a href="https://wa.me/79950093945">WhatsApp</a> · <a href="https://t.me/MonolithNorth">Telegram</a></p>`,
+      <p><a href="tel:+79950093945">Позвонить</a> · <a href="https://wa.me/79950093945">WhatsApp</a> · <a href="https://t.me/MonolithNorth">Telegram</a></p>`,
   },
   'offer': {
     title: 'Как заказать',
