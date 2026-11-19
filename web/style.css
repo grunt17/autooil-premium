@@ -42,3 +42,21 @@ dialog{max-width:min(100vw - 24px,630px);width:100%;max-height:calc(100dvh - 26p
 .footer .contact-actions .contact-call{width:44px;padding:0;background:var(--gold);color:#171b20;border-color:transparent}
 .footer .contact-actions .contact-call:hover{background:#ffdc87}
 @media(max-width:650px){.contact-strip{align-items:flex-start;flex-direction:column}}
+
+.hero-motion{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;opacity:0;background:#0a0e14;transition:opacity .45s ease}
+.hero-motion.is-playing{opacity:1}
+.hero-motion video{position:absolute;inset:0 0 0 auto;width:78%;height:100%;object-fit:cover;object-position:right center}
+.hero-motion::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0a0e14 13%,#0a0e14ee 29%,#0a0e1440 57%,transparent 77%)}
+@media(max-width:700px){
+  .hero-motion video{width:100%;object-position:85% center}
+  .hero-motion::after{background:linear-gradient(90deg,#0a0e14ed,#0a0e1477 62%,#0a0e1433)}
+}
+@media(prefers-reduced-motion:no-preference){
+  .hero-copy h1{animation:hero-enter .65s ease-out both}
+  .hero-copy h1 em{display:inline-block;animation:hero-enter .7s .16s ease-out both}
+  .hero-copy p{animation:hero-enter .65s .25s ease-out both}
+  .hero-copy>.button{animation:hero-button-light 1.3s .5s ease-out}
+}
+@media(prefers-reduced-motion:reduce){.hero-motion{display:none}}
+@keyframes hero-enter{from{opacity:.55;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes hero-button-light{50%{box-shadow:0 0 24px #f8bf4266}}

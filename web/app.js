@@ -372,6 +372,27 @@ $('query').addEventListener('input',renderProducts);
 selectors.forEach(id=>$(id).addEventListener('change',renderProducts));
 $('all-products').addEventListener('click',()=>{clearFilters();showAll=true;renderProducts();});
 $('reset').addEventListener('click',()=>{clearFilters();renderProducts();});
+function playHeroIntro() {
+  const video = $('hero-intro');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const layer = video.parentElement;
+  video.addEventListener('playing',()=>layer.classList.toggle('is-playing',!motion.matches));
+  video.addEventListener('error',()=>layer.classList.remove('is-playing'));
+
+  const updatePlayback = () => {
+    if (motion.matches) {
+      video.pause();
+      layer.classList.remove('is-playing');
+      return;
+    }
+    if (!video.src) video.src = video.dataset.src;
+    if (video.ended) layer.classList.add('is-playing');
+    else video.play().catch(()=>layer.classList.remove('is-playing'));
+  };
+  motion.addEventListener('change',updatePlayback);
+  updatePlayback();
+}
+
 syncCart();
 if (location.pathname.replace(/\/$/,'')==='/admin') {
   document.title='Управление магазином — AutoOil Premium';
@@ -385,6 +406,7 @@ if (location.pathname.replace(/\/$/,'')==='/admin') {
     else $('admin').innerHTML=`<p class="empty">${escape(error.message)} <a class="plain" href="/admin">Повторить</a></p>`;
   });
 } else {
+  playHeroIntro();
   loadCatalog().catch(error=>{
     $('products').innerHTML=`<p class="empty">${escape(error.message)} <button class="plain" id="retry">Повторить</button></p>`;
     $('retry').addEventListener('click',()=>location.reload());
