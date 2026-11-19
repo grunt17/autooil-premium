@@ -22,6 +22,13 @@
       "when": 1794830400000,
       "tag": "0002_product_compliance",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1794830401000,
+      "tag": "0003_store_editor",
+      "breakpoints": true
     }
   ]
 }

@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#12161b">
   <title>AutoOil Premium — интернет-магазин автомасел</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/style.css?v=8">
-  <script type="module" src="/app.js?v=7"></script>
+  <link rel="stylesheet" href="/style.css?v=9">
+  <script type="module" src="/app.js?v=8"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -103,7 +103,7 @@
             <label>Что нужно подобрать?<select name="category" id="consult-category" required><option value="">Выберите категорию</option></select></label>
           </div>
           <label>Год и двигатель<textarea name="details" rows="2" maxlength="250" placeholder="Например, 2020 год, 1.6 л"></textarea></label>
-          <button class="button gold" type="submit">Открыть в WhatsApp <svg><use href="#arrow"/></svg></button>
+          <button class="button gold" type="submit">Отправить заявку <svg><use href="#arrow"/></svg></button>
           <p class="form-status" role="status" hidden></p>
         </form>
       </div>
@@ -135,8 +135,8 @@
         </a>
       </nav>
     </div>
-    <div class="wrap footer-row"><a class="logo" href="/"><span class="logo-mark"><svg><use href="#drop"/></svg></span><span><strong>AUTO<span>OIL</span></strong><small>PREMIUM</small></span></a><nav class="legal-footer" aria-label="Юридическая информация"><a href="/legal/seller">Контакты магазина</a><a href="/legal/offer">Как заказать</a><a href="/legal/returns">Возврат и претензии</a><a href="/legal/privacy">Персональные данные</a></nav><a href="/admin">Управление магазином</a></div></footer>
-  <dialog id="dialog">
+    <div class="wrap footer-row"><a class="logo" href="/"><span class="logo-mark"><svg><use href="#drop"/></svg></span><span><strong>AUTO<span>OIL</span></strong><small>PREMIUM</small></span></a><nav class="legal-footer" aria-label="Ссылки магазина"><a href="/legal/seller">Контакты магазина</a><a href="/legal/offer">Как заказать</a><a href="/legal/returns">Возврат и претензии</a><a href="/legal/privacy">Персональные данные</a><a href="/admin">Управление магазином</a></nav></div></footer>
+  <dialog id="dialog" aria-labelledby="dialog-title">
     <div class="dialog-head"><h2 id="dialog-title"></h2><button class="icon-button" id="dialog-close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
     <div id="dialog-body"></div>
   </dialog>

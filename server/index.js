@@ -1,6 +1,15 @@
 import assets from './assets.mjs';
 import {categories, brands, products, shipping} from './catalog.mjs';
 
+const defaultMenu = [
+  {label:'Каталог',href:'#catalog'},
+  {label:'Бренды',href:'#brands'},
+  {label:'Доставка и оплата',href:'#delivery'},
+  {label:'Документы',href:'/legal/seller'},
+];
+const photoName = /^[a-f0-9-]{36}\.webp$/;
+const categoryCards = categories.map((category,index)=>({...category,card:index<6,art:index<6?index:null}));
+const defaultStorefront = {menu:defaultMenu,categories:categoryCards};
 const productMap = new Map(products.map(product => [product.id,product]));
 const statuses = ['new','confirmed','fulfilled','cancelled'];
 const orderIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -38,13 +47,56 @@ async function catalog(db,includeHidden=false) {
       listings.push({...row,image:null,badge:'',...inventory.get(row.id)});
     }
   }
-  return (includeHidden ? listings : listings.filter(item=>item.visible)).map(({compliance,...item})=>({
+  return (includeHidden ? listings : listings.filter(item=>item.visible)).map(({compliance,photo_key,...item})=>({
     ...item,
+    image:photo_key ? "/media/"+photo_key : item.image,
+    customPhoto:Boolean(photo_key),
     compliance:compliance ? JSON.parse(compliance) : {},
   }));
 }
 
-async function saveListing(db,data) {
+async function getStorefront(db) {
+  const row=await bind(db,'SELECT value FROM store_settings WHERE key=?','storefront').first();
+  return row ? JSON.parse(row.value) : defaultStorefront;
+}
+
+function validMenuHref(href) {
+  if (/^#[a-z][a-z0-9-]*$/i.test(href)) return true;
+  try {
+    const target=new URL(href,'https://store.invalid');
+    if (target.protocol!=='https:' || target.username || target.password) return false;
+    return href.startsWith('https://') || (href.startsWith('/') && target.origin==='https://store.invalid');
+  } catch { return false; }
+}
+
+async function saveStorefront(db,data) {
+  if (!Array.isArray(data.menu) || !data.menu.length || data.menu.length>6 ||
+      !Array.isArray(data.categories) || data.categories.length!==categoryCards.length) return fail('Проверьте пункты меню и категории.');
+  const menu=data.menu.map(item=>({label:field(item?.label,36),href:field(item?.href,300)}));
+  if (menu.some(item=>!item.label || !validMenuHref(item.href))) return fail('Для каждого пункта укажите подпись и ссылку на раздел сайта или HTTPS-адрес.');
+  const ids=new Set();
+  const updatedCategories=data.categories.map(item=>{
+    const base=categoryCards.find(c=>c.id===item?.id);
+    if (!base || ids.has(base.id)) return null;
+    ids.add(base.id);
+    return {...base,name:field(item.name,48),description:field(item.description,100),card:item.card};
+  });
+  if (updatedCategories.some(item=>!item?.name || typeof item.card!=='boolean')) return fail('Укажите названия и видимость категорий.');
+  const value=JSON.stringify({menu,categories:updatedCategories});
+  await bind(db,'INSERT INTO store_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value','storefront',value).run();
+  return json({ok:true});
+}
+
+function decodePhoto(value) {
+  if (typeof value!=='string' || value.length>400000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return null;
+  try {
+    const bytes=atob(value);
+    if (bytes.length<20 || bytes.slice(0,4)!=='RIFF' || bytes.slice(8,12)!=='WEBP') return null;
+    return Uint8Array.from(bytes,char=>char.charCodeAt(0));
+  } catch { return null; }
+}
+
+async function saveListing(db,bucket,data) {
   const name = field(data.name,100);
   const brand = field(data.brand,45);
   const cat = field(data.category,30);
@@ -68,11 +120,29 @@ async function saveListing(db,data) {
   if (data.id && !productMap.has(id) && !(await bind(db,'SELECT id FROM listing_details WHERE id=?',id).first())) return fail('Товар не найден.',404);
   const detailSql = 'INSERT INTO listing_details (id,name,brand,category,viscosity,volume,spec,visible,compliance) VALUES (?,?,?,?,?,?,?,?,?)';
   const inventorySql = 'INSERT INTO products (id,price,stock) VALUES (?,?,?)';
-  await db.batch([
+  const statements=[
     bind(db, data.id ? detailSql+' ON CONFLICT(id) DO UPDATE SET name=excluded.name, brand=excluded.brand, category=excluded.category, viscosity=excluded.viscosity, volume=excluded.volume, spec=excluded.spec, visible=excluded.visible, compliance=excluded.compliance' : detailSql,
       id,name,brand,cat,viscosity,volume,spec,Number(data.visible),JSON.stringify(compliance)),
     bind(db,data.id ? inventorySql+' ON CONFLICT(id) DO UPDATE SET price=excluded.price, stock=excluded.stock' : inventorySql,id,price,stock),
-  ]);
+  ];
+  let photoKey;
+  let oldPhoto;
+  if (data.photo!==undefined) {
+    const bytes=data.photo===null ? null : decodePhoto(data.photo);
+    if (data.photo!==null && !bytes) return fail('Фото должно быть в формате WebP и весить до 290 КБ после сжатия.');
+    oldPhoto=(await bind(db,'SELECT photo_key FROM listing_details WHERE id=?',id).first())?.photo_key;
+    if (bytes) {
+      photoKey=crypto.randomUUID()+'.webp';
+      await bucket.put(photoKey,bytes,{httpMetadata:{contentType:'image/webp'}});
+    }
+    statements.push(bind(db,'UPDATE listing_details SET photo_key=? WHERE id=?',photoKey??null,id));
+  }
+  try { await db.batch(statements); }
+  catch (error) {
+    if (photoKey) await bucket.delete(photoKey).catch(()=>{});
+    throw error;
+  }
+  if (oldPhoto) await bucket.delete(oldPhoto).catch(()=>{});
   return json({ok:true,id});
 }
 
@@ -160,11 +230,12 @@ async function api(request, env, path) {
     return fail('Приём заказов и заявок пока закрыт.',403);
   }
   const account = request.headers.get('oai-authenticated-user-id');
+  if (path.startsWith('/api/admin/') && !(await adminAuthorized(request,env))) return fail('Войдите как владелец магазина.',401);
   const data = method === 'POST' ? await request.json().catch(()=>null) : null;
   if (method==='POST' && (!data || typeof data!=='object' || Array.isArray(data))) return fail('Некорректный запрос.');
   if (method==='GET' && path==='/api/catalog') {
-    const items = await catalog(db);
-    return json({products:items,categories,brands:[...new Set([...brands,...items.map(p=>p.brand)])],shipping});
+    const [items,storefront] = await Promise.all([catalog(db),getStorefront(db)]);
+    return json({products:items,...storefront,brands:[...new Set([...brands,...items.map(p=>p.brand)])],shipping});
   }
   if (path==='/api/orders') {
     if (!account) return fail('Войдите в аккаунт, чтобы оформлять и просматривать заказы.',401);
@@ -183,16 +254,17 @@ async function api(request, env, path) {
     return json({id:data.id},201);
   }
   if (path.startsWith('/api/admin/')) {
-    if (!(await adminAuthorized(request,env))) return fail('Проверьте ключ доступа.',401);
     if (method==='GET' && path==='/api/admin/data') {
-      const [orders,requests,items] = await Promise.all([
+      const [orders,requests,items,storefront] = await Promise.all([
         db.prepare('SELECT id,created_at,status,customer,phone,city,address,delivery,comment,items,total FROM orders ORDER BY created_at DESC LIMIT 100').all(),
         db.prepare('SELECT * FROM requests ORDER BY created_at DESC LIMIT 100').all(),
         catalog(db,true),
+        getStorefront(db),
       ]);
-      return json({orders:orders.results,requests:requests.results,products:items});
+      return json({orders:orders.results,requests:requests.results,products:items,storefront});
     }
-    if (method==='POST' && path==='/api/admin/product') return saveListing(db,data);
+    if (method==='POST' && path==='/api/admin/product') return saveListing(db,env.BUCKET,data);
+    if (method==='POST' && path==='/api/admin/storefront') return saveStorefront(db,data);
     if (method==='POST' && path==='/api/admin/order' && orderIdPattern.test(data.id || '') && statuses.includes(data.status) && data.status!=='new') return updateOrder(db,data.id,data.status);
     if (method==='POST' && path==='/api/admin/request' && orderIdPattern.test(data.id || '') && ['new','fulfilled'].includes(data.status)) {
       const result = await bind(db,'UPDATE requests SET status=? WHERE id=?',data.status,data.id).run();
@@ -234,6 +306,14 @@ export default {
         console.error('Store API failure',path,error.message);
         return fail('Сервис временно недоступен. Повторите попытку.',503);
       }
+    }
+    if (path.startsWith('/media/') && ['GET','HEAD'].includes(request.method)) {
+      const key=path.slice('/media/'.length);
+      const photo=photoName.test(key) && await env.BUCKET.get(key);
+      if (!photo) return new Response(null,{status:404});
+      return new Response(request.method==='HEAD'?null:photo.body,{headers:{
+        'Content-Type':'image/webp','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff',
+      }});
     }
     const asset = assets[path==='/admin' || path==='/admin/' ? '/' : path];
     if (!asset) return new Response('Страница не найдена',{status:404});

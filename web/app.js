@@ -12,7 +12,8 @@ let loaded = false;
 let showAll = false;
 let toastTimer;
 let adminKey = '';
-let adminTab = 'orders';
+let adminTab = 'products';
+let photoDraft;
 let adminData;
 const selectors = ['category-filter','brand-filter','viscosity-filter','sort'];
 
@@ -24,8 +25,12 @@ function setLocal(key,value) {
   try { localStorage.setItem(key,JSON.stringify(value)); }
   catch {}
 }
-cart = readLocal('autooil-cart', {});
-if (!cart || typeof cart !== 'object' || Array.isArray(cart)) cart = {};
+function readCart() {
+  const saved=readLocal('autooil-cart',{});
+  if (!saved || typeof saved!=='object' || Array.isArray(saved)) return {};
+  return Object.fromEntries(Object.entries(saved).filter(([id,count])=>/^\d+$/.test(id) && Number.isInteger(count) && count>0 && count<=99));
+}
+cart=readCart();
 const product = id => catalog.products.find(p=>p.id===Number(id));
 const category = id => catalog.categories.find(c=>c.id===id);
 const cartLines = () => Object.entries(cart).flatMap(([id,quantity])=>{
@@ -79,7 +84,7 @@ function renderProducts() {
   if (!active) {
     const engine = catalog.products.filter(p=>p.category==='engine').slice(0,5);
     const gearbox = catalog.products.filter(p=>['atf','mtf','gear','cvt'].includes(p.category)).slice(0,5);
-    $('products').innerHTML = group('Моторные масла','Для бензиновых и дизельных двигателей',engine,`<button class="plain" data-category="engine">Смотреть все ${icon('arrow')}</button>`) +
+    $('products').innerHTML = group(escape(category('engine').name),escape(category('engine').description),engine,`<button class="plain" data-category="engine">Смотреть все ${icon('arrow')}</button>`) +
       group('Трансмиссионные масла','Для автоматических и механических коробок передач',gearbox,`<button class="plain" data-category="transmission">Смотреть все ${icon('arrow')}</button>`);
     return;
   }
@@ -101,9 +106,9 @@ function renderFilters() {
   $('consult-category').insertAdjacentHTML('beforeend',catalog.categories.map(c=>opt(c.id,c.name)).join(''));
   $('brand-filter').insertAdjacentHTML('beforeend',catalog.brands.map(b=>opt(b)).join(''));
   $('viscosity-filter').insertAdjacentHTML('beforeend',[...new Set(catalog.products.map(p=>p.viscosity))].sort().map(v=>opt(v)).join(''));
-  const categoryIcons = ['drop','gear','shift','gear','brake','temp'];
-  $('categories').innerHTML = catalog.categories.slice(0,6).map((c,index)=>`<button class="category" data-category="${c.id}">
-    <img src="/assets/category-${index}.webp?v=2" alt="" width="480" height="320"><span class="category-icon">${icon(categoryIcons[index])}</span>
+  const categoryIcons = {engine:'drop',atf:'gear',mtf:'shift',gear:'gear',brake:'brake',coolant:'temp',cvt:'gear'};
+  $('categories').innerHTML = catalog.categories.filter(c=>c.card).map(c=>`<button class="category" data-category="${c.id}">
+    ${c.art==null?`<span class="category-placeholder">${icon(categoryIcons[c.id])}</span>`:`<img src="/assets/category-${c.art}.webp?v=2" alt="" width="480" height="320">`}<span class="category-icon">${icon(categoryIcons[c.id])}</span>
     <span class="category-label"><strong>${escape(c.name)}</strong><small>${escape(c.description)}</small></span></button>`).join('');
   $('brand-grid').innerHTML = catalog.brands.map((b,index)=>`<button class="brand" data-brand="${escape(b)}" aria-label="${escape(b)}" aria-pressed="false">
     ${index<10?`<img src="/assets/brand-${index}.webp" alt="" loading="lazy">`:escape(b)}</button>`).join('');
@@ -111,6 +116,7 @@ function renderFilters() {
 
 async function loadCatalog() {
   catalog = await api('catalog');
+  if (catalog.menu) $('nav').innerHTML=catalog.menu.map(item=>`<a href="${escape(item.href)}">${escape(item.label)}</a>`).join('');
   if (!loaded) renderFilters();
   loaded = true;
   const hidden = Object.keys(cart).filter(id=>!product(id));
@@ -136,8 +142,8 @@ function notify(text) {
   $('toast').hidden = false;
   toastTimer = setTimeout(()=>$('toast').hidden=true,2900);
 }
-function syncCart() {
-  setLocal('autooil-cart',cart);
+function syncCart(save=true) {
+  if (save) setLocal('autooil-cart',cart);
   const count = Object.values(cart).reduce((sum,v)=>sum+(Number.isInteger(v)?v:0),0);
   $('cart-count').textContent = count;
   $('basket').setAttribute('aria-label',`Корзина, товаров: ${count}`);
@@ -156,12 +162,14 @@ function quantity(id,change) {
   syncCart();
   return true;
 }
-function modal(title,body) {
+function modal(title,body,view='') {
   const dialog = $('dialog');
+  const scroll=dialog.open && view==='cart' && dialog.dataset.view===view ? dialog.scrollTop : 0;
+  dialog.dataset.view=view;
   $('dialog-title').textContent = title;
   $('dialog-body').innerHTML = body;
   if (!dialog.open) dialog.showModal();
-  dialog.scrollTop = 0;
+  dialog.scrollTop = scroll;
 }
 const productInfo = [
   ['manufacturer','Изготовитель'],['country','Страна изготовления'],
@@ -182,24 +190,58 @@ function details(item) {
     </div></div>`);
 }
 
-function openCart(focus) {
+function cartOrderText(items) {
+  return ['Здравствуйте! Хочу заказать в AutoOil Premium:',
+    ...items.map(({item,quantity})=>`• ${item.name}, ${item.viscosity}, ${item.volume} л — ${quantity} шт. · ${money(item.price*quantity)}`),
+    '',`Товары: ${money(subtotal())}`,'Подскажите наличие и условия получения.'].join('\n');
+}
+
+function openCart(focus,notice='',ready=false) {
   if (!loaded) { notify('Каталог загружается');return; }
-  const items = cartLines();
+  const items=cartLines();
   if (!items.length) {
-    modal('Корзина','<div class="stack"><p>Добавьте нужное масло из каталога.</p><button class="button gold" data-action="catalog">Перейти в каталог</button></div>');
+    modal('Корзина',`<div class="stack"><p>${escape(notice || 'Добавьте нужное масло из каталога.')}</p><button class="button gold" data-action="catalog">Перейти в каталог</button></div>`,'cart');
+    if (focus) $('dialog-body').querySelector('button').focus();
     return;
   }
-  const message = ['Здравствуйте! Хочу уточнить наличие и заказать:', ...items.map(({item,quantity})=>
-    `• ${item.name}, ${item.viscosity}, ${item.volume} л — ${quantity} шт.`)].join('\n');
-  const changed = items.some(({item,quantity})=>quantity>item.stock);
-  modal('Корзина',`${items.map(({item,quantity})=>`<div class="line-item">
-    <div><strong>${displayName(item)}</strong><small>${item.volume} л · ${money(item.price)} за шт.</small>${quantity>item.stock?`<small class="stock out">Доступно ${item.stock} шт.</small>`:''}</div>
+  const unavailable=items.some(({item,quantity})=>quantity>item.stock);
+  const action=unavailable
+    ? '<button class="button gold" data-action="fix-cart">Скорректировать количество</button>'
+    : ready
+      ? `<a class="button gold" id="cart-send" href="${escape(whatsappUrl(cartOrderText(items)))}" target="_blank" rel="noopener noreferrer">Отправить через WhatsApp ${icon('arrow')}</a>`
+      : `<button class="button gold" data-action="check-cart">Подготовить заказ ${icon('arrow')}</button>`;
+  modal('Корзина',`<div class="cart-items">${items.map(({item,quantity})=>`<div class="line-item">
+    <div class="cart-product"><span class="cart-photo">${picture(item)}</span><div><strong>${displayName(item)}</strong><small>${item.volume} л · ${money(item.price)} за шт.</small>
+    ${quantity>item.stock?`<small class="stock out">${item.stock?'Доступно '+item.stock+' шт.':'Нет в наличии'}</small>`:''}</div></div>
     <div class="quantity"><button data-minus="${item.id}" aria-label="Уменьшить количество">−</button><span>${quantity}</span><button data-plus="${item.id}" aria-label="Увеличить количество" ${quantity>=Math.min(item.stock,99)?'disabled':''}>+</button></div>
-    <strong>${money(item.price*quantity)}</strong><button class="icon-button" data-remove="${item.id}" aria-label="Удалить ${escape(item.name)}">${icon('close')}</button></div>`).join('')}
-    <div class="subtotal"><span>Товары</span><span>${money(subtotal())}</span></div>
-    ${changed?'':`<a class="button gold" href="${escape(whatsappUrl(message))}" target="_blank" rel="noopener noreferrer">Заказать в WhatsApp ${icon('arrow')}</a>`}
-    ${changed?'<p class="stock out">Скорректируйте количество по доступным остаткам.</p>':''}`);
-  if (focus) document.querySelector(focus)?.focus();
+    <strong>${money(item.price*quantity)}</strong><button class="icon-button" data-remove="${item.id}" aria-label="Удалить ${escape(item.name)}">${icon('close')}</button>
+    </div>`).join('')}</div>
+    <div class="subtotal"><span>Сумма товаров</span><span>${money(subtotal())}</span></div>
+    <p class="checkout-note" id="cart-status" role="status">${escape(notice || (unavailable?'Проверьте количество с учётом остатков.':ready?'Проверьте сообщение и отправьте его в WhatsApp. Доставку и итоговую сумму уточнит магазин.':'Доставка и оплата согласуются с магазином.'))}</p>
+    <div class="cart-actions">${action}
+      ${ready?'<button class="button outline" data-action="copy-cart">Скопировать заказ</button>':''}
+      <button class="plain" data-action="catalog">Продолжить покупки</button>
+    </div>`,'cart');
+  if (focus) ($('dialog-body').querySelector(focus) || $('dialog-body').querySelector('.cart-actions .button')).focus({preventScroll:true});
+}
+
+async function prepareCart(button) {
+  const previous=cartLines().map(({item,quantity})=>[item.id,item.price,quantity]);
+  button.disabled=true;
+  $('cart-status').textContent='Проверяем цены и остатки…';
+  try {
+    await loadCatalog();
+    if (!button.isConnected || !$('dialog').open) return;
+    const items=cartLines();
+    const current=items.map(({item,quantity})=>[item.id,item.price,quantity]);
+    if (JSON.stringify(previous)!==JSON.stringify(current)) {
+      openCart('[data-action="check-cart"]','Цены или состав корзины обновились. Проверьте сумму.');
+    } else if (items.some(({item,quantity})=>quantity>item.stock)) {
+      openCart('[data-action="fix-cart"]','Остатки изменились. Скорректируйте количество.');
+    } else openCart('#cart-send','',true);
+  } catch {
+    if (button.isConnected) $('cart-status').textContent='Не удалось проверить цены и остатки. Попробуйте ещё раз.';
+  } finally {button.disabled=false;}
 }
 
 function whatsappUrl(message) {
@@ -222,11 +264,11 @@ function itemList(order) {
 }
 function adminLogin() {
   $('admin').innerHTML=`<div class="section-head"><div><h2>Управление магазином</h2><p>Заказы, заявки, цены и остатки</p></div><a class="plain" href="/">В магазин ${icon('arrow')}</a></div>
-    <form class="stack" id="admin-login"><label>Ключ доступа<input type="password" name="key" required autocomplete="current-password"></label><button type="submit" class="button gold">Войти</button><p class="form-status" role="status" hidden></p></form>`;
+    <p><a class="button gold" href="/signin-with-chatgpt?return_to=%2Fadmin" target="_top">Войти через ChatGPT</a></p><form class="stack" id="admin-login"><label>Ключ доступа<input type="password" name="key" required autocomplete="current-password"></label><button type="submit" class="button gold">Войти</button><p class="form-status" role="status" hidden></p></form>`;
 }
 function showAdmin() {
   const {orders,requests,products} = adminData;
-  const tabs = [['orders','Заказы'],['requests','Заявки'],['products','Цены и остатки'],['launch','Запуск продаж']];
+  const tabs = [['orders','Заказы'],['requests','Заявки'],['products','Товары и цены'],['menu','Меню и категории'],['launch','Запуск продаж']];
   const launch = () => `<article class="record legal-copy">
     <h3>Перед открытием продаж</h3>
     <ol>
@@ -250,15 +292,82 @@ function showAdmin() {
     products.map(p=>`<article class="inventory record"><strong>${displayName(p)} · ${p.volume} л</strong>
     <span>${money(p.price)}</span><span>${p.stock} шт.</span><span class="stock ${p.visible?'':'out'}">${p.visible?'На витрине':'Скрыт'}</span>
     <button class="button outline" data-edit-product="${p.id}">Редактировать</button></article>`).join('');
-  const content = {orders:ordersList,requests:requestList,products:productsList,launch}[adminTab]();
+  const content = {orders:ordersList,requests:requestList,products:productsList,menu:storefrontEditor,launch}[adminTab]();
   $('admin').innerHTML=`<div class="section-head"><h2>Управление магазином</h2><a class="plain" href="/">В магазин ${icon('arrow')}</a></div>
     <div class="tabs">${tabs.map(([name,label])=>`<button class="button outline ${adminTab===name?'current':''}" data-tab="${name}">${label}</button>`).join('')}<button class="button outline" data-action="refresh-admin">Обновить</button></div>
     ${content || '<p class="empty">Пока записей нет.</p>'}`;
 }
+function menuRow(item,index) {
+  return `<div class="editor-row" data-menu-row>
+    <label>Подпись<input name="menu-label" maxlength="36" required value="${escape(item.label)}"></label>
+    <label>Ссылка<input name="menu-href" maxlength="300" placeholder="#catalog или https://…" required value="${escape(item.href)}"></label>
+    <label>Порядок<input name="menu-position" type="number" min="1" max="6" value="${index+1}" required></label>
+    <button type="button" class="button outline" data-menu-remove>Удалить</button>
+  </div>`;
+}
+function storefrontEditor() {
+  const {menu,categories}=adminData.storefront;
+  return `<form id="storefront-form" class="stack store-editor">
+    <h3>Меню в шапке</h3>
+    <p>Добавляйте и удаляйте пункты. Меньшее число в поле «Порядок» выводит пункт раньше.</p>
+    <div id="menu-rows" class="stack">${menu.map(menuRow).join('')}</div>
+    <button type="button" class="button outline" data-menu-add>Добавить пункт</button>
+    <h3>Категории каталога</h3>
+    <p>Отметьте категории для блока «Популярные категории». В фильтре каталога доступны все.</p>
+    ${categories.map((item,index)=>`<div class="editor-row" data-category-row="${item.id}">
+      <label>Название<input name="category-name" required maxlength="48" value="${escape(item.name)}"></label>
+      <label>Описание<input name="category-description" maxlength="100" value="${escape(item.description)}"></label>
+      <label>Порядок<input name="category-position" type="number" min="1" max="${categories.length}" value="${index+1}" required></label>
+      <label class="checkbox"><input name="category-card" type="checkbox" ${item.card?'checked':''}> На главной</label>
+    </div>`).join('')}
+    <button type="submit" class="button gold">Сохранить меню и категории</button>
+    <p class="form-status" role="status" hidden></p>
+  </form>`;
+}
+async function saveStorefront(form) {
+  pending(form,true);
+  const value=(row,name)=>row.querySelector('[name="'+name+'"]').value.trim();
+  const ordered=(selector,position)=>[...form.querySelectorAll(selector)].sort((a,b)=>Number(value(a,position))-Number(value(b,position)));
+  const menu=ordered('[data-menu-row]','menu-position').map(row=>({label:value(row,'menu-label'),href:value(row,'menu-href')}));
+  const categories=ordered('[data-category-row]','category-position').map(row=>({
+    id:row.dataset.categoryRow,name:value(row,'category-name'),description:value(row,'category-description'),
+    card:row.querySelector('[name="category-card"]').checked,
+  }));
+  try {
+    await api('admin/storefront',{menu,categories},true);
+    await loadAdmin();
+    notify('Меню и категории сохранены');
+  } catch(error) {formStatus(form,error.message,true);}
+  finally {pending(form,false);}
+}
+async function preparePhoto(file) {
+  if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size>15000000) {
+    throw new Error('Выберите фото JPEG, PNG или WebP размером до 15 МБ.');
+  }
+  const image=await createImageBitmap(file).catch(()=>{throw new Error('Не удалось открыть изображение.');});
+  try {
+    const scale=Math.min(1,800/Math.max(image.width,image.height));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(image.width*scale));
+    canvas.height=Math.max(1,Math.round(image.height*scale));
+    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+    const url=canvas.toDataURL('image/webp',.8);
+    if (!url.startsWith('data:image/webp,') && !url.startsWith('data:image/webp;base64,')) throw new Error('Браузер не поддерживает сохранение WebP.');
+    if (url.length>400000) throw new Error('После сжатия фото слишком большое. Выберите изображение попроще.');
+    return url;
+  } finally {image.close();}
+}
 function editListing(item) {
+  photoDraft=undefined;
   const p = item || {name:'',brand:'',category:'engine',viscosity:'',volume:'',spec:'',price:'',stock:0,visible:1};
   const info = p.compliance || {};
   modal(item?'Редактирование товара':'Новый товар',`<form id="listing-form" class="stack" data-id="${p.id || ''}">
+    <fieldset class="stack product-info"><legend>Фото товара</legend>
+      <img id="listing-preview" class="listing-preview" src="${escape(p.image || '')}" alt="Фото товара" ${p.image?'':'hidden'}>
+      <label>Загрузить фото<input name="photo-file" type="file" accept="image/jpeg,image/png,image/webp"></label>
+      ${p.customPhoto?'<label class="checkbox"><input type="checkbox" name="remove-photo"> Удалить загруженное фото</label>':''}
+      <p class="checkout-note">JPEG, PNG или WebP до 15 МБ. Фото уменьшится при загрузке.</p>
+    </fieldset>
     <label>Название<input name="name" required maxlength="100" value="${escape(p.name)}"></label>
     <div class="form-grid"><label>Бренд<input name="brand" required maxlength="45" value="${escape(p.brand)}"></label>
     <label>Категория<select name="category">${catalog.categories.map(c=>opt(c.id,c.name)).join('')}</select></label></div>
@@ -280,6 +389,10 @@ function editListing(item) {
 async function saveListing(form) {
   pending(form,true);
   const data=Object.fromEntries(new FormData(form));
+  delete data['photo-file'];
+  delete data['remove-photo'];
+  if (photoDraft) data.photo=photoDraft.split(',')[1];
+  else if (form.elements['remove-photo']?.checked) data.photo=null;
   for (const key of ['volume','price','stock']) data[key]=form.elements[key].valueAsNumber;
   if (form.dataset.id) data.id=Number(form.dataset.id);
   data.visible=form.elements.visible.checked;
@@ -319,14 +432,41 @@ document.addEventListener('click',event=>{
   if (d.add && quantity(Number(d.add),1)) notify('Добавлено в корзину');
   if (d.plus && quantity(Number(d.plus),1)) openCart(`[data-plus="${d.plus}"]:not(:disabled)`);
   if (d.minus && quantity(Number(d.minus),-1)) openCart(`[data-minus="${d.minus}"]`);
-  if (d.remove && quantity(Number(d.remove),null)) openCart();
+  if (d.remove && quantity(Number(d.remove),null)) openCart('[data-action="check-cart"]');
   if (d.action==='cart') openCart();
+  if (d.action==='check-cart') void prepareCart(button);
+  if (d.action==='fix-cart') {
+    for (const {item,quantity:count} of cartLines()) {
+      if (count<=item.stock) continue;
+      if (item.stock) cart[item.id]=item.stock;
+      else delete cart[item.id];
+    }
+    syncCart();
+    openCart('[data-action="check-cart"]','Количество обновлено с учётом остатков.');
+  }
+  if (d.action==='copy-cart') {
+    navigator.clipboard.writeText(cartOrderText(cartLines())).then(
+      ()=>notify('Заказ скопирован'),
+      ()=>notify('Не удалось скопировать. Откройте заказ в WhatsApp.'),
+    );
+  }
   if (d.action==='catalog') { $('dialog').close(); focusCatalog(); }
   if (d.action==='refresh-admin') loadAdmin().catch(error=>notify(error.message));
   if (d.editProduct) {
     editListing(adminData.products.find(p=>p.id===Number(d.editProduct)));
   }
   if (d.tab) { adminTab=d.tab;showAdmin(); }
+  if ('menuAdd' in d) {
+    const rows=$('menu-rows');
+    const count=rows.children.length;
+    if (count>=6) {notify('В шапке можно разместить до шести пунктов.');return;}
+    rows.insertAdjacentHTML('beforeend',menuRow({label:'',href:''},count));
+    rows.lastElementChild.querySelector('input').focus();
+  }
+  if ('menuRemove' in d) {
+    if ($('menu-rows').children.length<=1) {notify('Оставьте хотя бы один пункт меню.');return;}
+    button.closest('[data-menu-row]').remove();
+  }
   if (d.order) adminMutation('order',{id:d.order,status:d.status},button);
   if (d.request) adminMutation('request',{id:d.request,status:d.status},button);
 });
@@ -354,9 +494,44 @@ document.addEventListener('submit',async event=>{
     catch(error) {adminKey='';formStatus(form,error.message,true);}
     finally {pending(form,false);}
   }
+  if (form.id==='storefront-form') {event.preventDefault();await saveStorefront(form);}
   if (form.id==='listing-form') {event.preventDefault();await saveListing(form);}
 });
+document.addEventListener('change',async event=>{
+  const input=event.target;
+  if (input.name!=='photo-file' || input.form?.id!=='listing-form') return;
+  const form=input.form;
+  const preview=$('listing-preview');
+  const file=input.files[0];
+  if (!file) return;
+  photoDraft=undefined;
+  pending(form,true);
+  formStatus(form,'Подготавливаем фото…');
+  try {
+    const url=await preparePhoto(file);
+    if (!form.isConnected || input.files[0]!==file) return;
+    photoDraft=url;
+    preview.src=url;
+    preview.hidden=false;
+    if (form.elements['remove-photo']) form.elements['remove-photo'].checked=false;
+    formStatus(form,'Фото готово к сохранению.');
+  } catch(error) {
+    if (form.isConnected && input.files[0]===file) {
+      input.value='';
+      formStatus(form,error.message,true);
+      pending(form,false);
+    }
+  } finally {
+    if (form.isConnected && input.files[0]===file) pending(form,false);
+  }
+});
 $('consult-form').addEventListener('input',event=>formStatus(event.currentTarget,''));
+window.addEventListener('storage',event=>{
+  if (event.key!=='autooil-cart' && event.key!==null) return;
+  cart=readCart();
+  syncCart(false);
+  if ($('dialog').open && $('dialog').dataset.view==='cart') openCart('', 'Корзина обновлена в другой вкладке.');
+});
 $('basket').addEventListener('click',()=>openCart());
 $('dialog-close').addEventListener('click',()=>$('dialog').close());
 $('dialog').addEventListener('click',event=>{if(event.target===$('dialog')) $('dialog').close();});
@@ -393,7 +568,7 @@ function playHeroIntro() {
   updatePlayback();
 }
 
-syncCart();
+syncCart(false);
 if (location.pathname.replace(/\/$/,'')==='/admin') {
   document.title='Управление магазином — AutoOil Premium';
   $('storefront').hidden=true;
