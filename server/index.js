@@ -274,29 +274,6 @@ async function api(request, env, path) {
   return fail('Страница не найдена.',404);
 }
 
-function videoResponse(request,headers,bytes) {
-  const size = bytes.length;
-  headers['Accept-Ranges'] = 'bytes';
-  headers['Content-Length'] = String(size);
-  if (request.method==='HEAD') return new Response(null,{headers});
-  const range = request.headers.get('Range');
-  if (!range) return new Response(bytes,{headers});
-
-  const match = /^bytes=(\d*)-(\d*)$/.exec(range);
-  if (match && (match[1] || match[2])) {
-    const start = match[1] ? Number(match[1]) : Math.max(0,size-Number(match[2]));
-    const end = match[1] && match[2] ? Math.min(size-1,Number(match[2])) : size-1;
-    if (start<size && end>=start) {
-      headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
-      headers['Content-Length'] = String(end-start+1);
-      return new Response(bytes.subarray(start,end+1),{status:206,headers});
-    }
-  }
-  headers['Content-Range'] = `bytes */${size}`;
-  headers['Content-Length'] = '0';
-  return new Response(null,{status:416,headers});
-}
-
 export default {
   async fetch(request,env) {
     const path = new URL(request.url).pathname;
@@ -320,8 +297,7 @@ export default {
     const [type,content] = asset;
     const headers = {'Content-Type':type,'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin',
       'Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'",
-      'Cache-Control':/^(image|video)\//.test(type)?'public, max-age=300':'no-cache'};
-    if (type==='video/mp4') return videoResponse(request,headers,Uint8Array.from(atob(content),c=>c.charCodeAt(0)));
+      'Cache-Control':!type.startsWith('image/')?'no-cache':'public, max-age=300'};
     return new Response(request.method==='HEAD'?null:Uint8Array.from(atob(content),c=>c.charCodeAt(0)),{headers});
   },
 };

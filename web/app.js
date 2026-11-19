@@ -547,25 +547,84 @@ $('query').addEventListener('input',renderProducts);
 selectors.forEach(id=>$(id).addEventListener('change',renderProducts));
 $('all-products').addEventListener('click',()=>{clearFilters();showAll=true;renderProducts();});
 $('reset').addEventListener('click',()=>{clearFilters();renderProducts();});
-function playHeroIntro() {
-  const video = $('hero-intro');
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const layer = video.parentElement;
-  video.addEventListener('playing',()=>layer.classList.toggle('is-playing',!motion.matches));
-  video.addEventListener('error',()=>layer.classList.remove('is-playing'));
+async function playHeroIntro() {
+  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  if (reducedMotion.matches) return;
+  const canvas=$('hero-light');
+  const ctx=canvas.getContext('2d');
+  if (!ctx) return;
+  const image=new Image();
+  image.src='/assets/hero.webp';
+  try { await image.decode(); } catch { return; }
 
-  const updatePlayback = () => {
-    if (motion.matches) {
-      video.pause();
-      layer.classList.remove('is-playing');
+  // Coordinates follow the original artwork, so the light stays on the same
+  // part of the banner when the background is cropped on a narrow screen.
+  const artworkWidth=900;
+  const artworkHeight=300;
+  const duration=2400;
+  const start=performance.now();
+  function glow(x,y,r,color,intensity) {
+    const gradient=ctx.createRadialGradient(x,y,0,x,y,r);
+    gradient.addColorStop(0,`rgba(${color},${intensity})`);
+    gradient.addColorStop(1,`rgba(${color},0)`);
+    ctx.fillStyle=gradient;
+    ctx.fillRect(x-r,y-r,r*2,r*2);
+  }
+  function drawFrame(now) {
+    const progress=(now-start)/duration;
+    if (progress>=1 || reducedMotion.matches || document.hidden) {
+      canvas.hidden=true;
       return;
     }
-    if (!video.src) video.src = video.dataset.src;
-    if (video.ended) layer.classList.add('is-playing');
-    else video.play().catch(()=>layer.classList.remove('is-playing'));
-  };
-  motion.addEventListener('change',updatePlayback);
-  updatePlayback();
+    const {width,height}=canvas.parentElement.getBoundingClientRect();
+    if (!width || !height) return;
+    const ratio=Math.min(devicePixelRatio || 1,1.5);
+    const pixelsWide=Math.round(width*ratio);
+    const pixelsHigh=Math.round(height*ratio);
+    if (canvas.width!==pixelsWide || canvas.height!==pixelsHigh) {
+      canvas.width=pixelsWide;
+      canvas.height=pixelsHigh;
+    }
+    const mobile=matchMedia('(max-width: 550px)').matches;
+    const scale=Math.max(width/artworkWidth,height/artworkHeight);
+    const left=(width-artworkWidth*scale)*(mobile ? .6 : .5);
+    const top=(height-artworkHeight*scale)*(mobile ? .5 : .54);
+    ctx.setTransform(ratio*scale,0,0,ratio*scale,left*ratio,top*ratio);
+    ctx.drawImage(image,0,0,artworkWidth,artworkHeight);
+    ctx.globalCompositeOperation='screen';
+
+    const pass=Math.min(1,progress*1.9);
+    glow(360+pass*244,111-pass*11,50,'255,223,169',.48*Math.sin(pass*Math.PI));
+
+    const flow=Math.max(0,(progress-.12)/.88);
+    const y=98+flow*170;
+    const x=762-83*flow+34*flow*flow;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(789,89);
+    ctx.bezierCurveTo(783,111,750,126,740,158);
+    ctx.bezierCurveTo(727,194,724,222,722,266);
+    ctx.lineTo(699,267);
+    ctx.bezierCurveTo(702,235,703,188,709,150);
+    ctx.bezierCurveTo(717,120,751,100,789,89);
+    ctx.clip();
+    glow(x,y,36,'255,187,64',.84*Math.sin(flow*Math.PI));
+    ctx.restore();
+    glow(707,263,22,'255,187,64',.26*Math.pow(flow,3)*Math.sin(flow*Math.PI));
+
+    ctx.globalCompositeOperation='source-over';
+    ctx.setTransform(ratio,0,0,ratio,0,0);
+    const shade=ctx.createLinearGradient(0,0,width,0);
+    shade.addColorStop(0,'#0a0e14f9');
+    shade.addColorStop(.27,'#0a0e14bb');
+    shade.addColorStop(.62,'#0a0e1420');
+    shade.addColorStop(1,'#0a0e1400');
+    ctx.fillStyle=shade;
+    ctx.fillRect(0,0,width,height);
+    canvas.hidden=false;
+    requestAnimationFrame(drawFrame);
+  }
+  requestAnimationFrame(drawFrame);
 }
 
 syncCart(false);

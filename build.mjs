@@ -1,7 +1,7 @@
 import {legalPages, renderLegalPage} from './web/legal.mjs';
 import {readFile, writeFile, readdir, mkdir, copyFile} from 'node:fs/promises';
 const assets = {};
-const mime = {html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',js:'text/javascript; charset=utf-8',webp:'image/webp',mp4:'video/mp4',svg:'image/svg+xml'};
+const mime = {html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',js:'text/javascript; charset=utf-8',webp:'image/webp',svg:'image/svg+xml'};
 for (const path of ['index.html','style.css','app.js',...((await readdir('web/assets')).map(name=>'assets/'+name))]) {
   const bytes = await readFile('web/'+path);
   assets[path==='index.html'?'/':'/'+path] = [mime[path.split('.').at(-1)],bytes.toString('base64')];
