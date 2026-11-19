@@ -1,3 +1,4 @@
+import {adminAccess,loginAdmin,logoutAdmin,saveAdminCredential} from './admin-auth.mjs';
 import assets from './assets.mjs';
 import {categories, brands, products, shipping} from './catalog.mjs';
 
@@ -146,22 +147,6 @@ async function saveListing(db,bucket,data) {
   return json({ok:true,id});
 }
 
-async function adminAuthorized(request, env) {
-  const owner = env.STORE_OWNER_EMAIL?.toLowerCase().trim();
-  const visitor = request.headers.get('oai-authenticated-user-email')?.toLowerCase().trim();
-  if (owner && visitor && owner===visitor && request.headers.has('oai-authenticated-user-id')) return true;
-  const key = env.STORE_ADMIN_KEY;
-  const supplied = request.headers.get('Authorization');
-  if (!key || !supplied?.startsWith('Bearer ') || supplied.length > 512) return false;
-  const encoder = new TextEncoder();
-  const [a,b] = await Promise.all([key,supplied.slice(7)].map(v => crypto.subtle.digest('SHA-256',encoder.encode(v))));
-  const aa = new Uint8Array(a);
-  const bb = new Uint8Array(b);
-  let difference = 0;
-  for (let i=0;i<aa.length;i++) difference |= aa[i]^bb[i];
-  return difference === 0;
-}
-
 async function checkout(db, account, data) {
   if (!orderIdPattern.test(data.id || '')) return fail('Откройте корзину и повторите оформление.');
   const existing = () => bind(db,'SELECT id,total,status FROM orders WHERE id=? AND account=?',data.id,account).first();
@@ -230,9 +215,22 @@ async function api(request, env, path) {
     return fail('Приём заказов и заявок пока закрыт.',403);
   }
   const account = request.headers.get('oai-authenticated-user-id');
-  if (path.startsWith('/api/admin/') && !(await adminAuthorized(request,env))) return fail('Войдите как владелец магазина.',401);
+  const isAdmin=path.startsWith('/api/admin/');
+  const isLogin=method==='POST' && path==='/api/admin/login';
+  const isLogout=method==='POST' && path==='/api/admin/logout';
+  const origin=request.headers.get('Origin');
+  if (isAdmin && method==='POST' && origin && origin!==new URL(request.url).origin) {
+    return fail('Откройте админку на сайте магазина.',403);
+  }
+  const access=isAdmin && !isLogin && !isLogout ? await adminAccess(request,env) : null;
+  if (isAdmin && !isLogin && !isLogout && !access) return fail('Войдите в админку.',401);
+  if (isLogout) return logoutAdmin(request,env);
   const data = method === 'POST' ? await request.json().catch(()=>null) : null;
   if (method==='POST' && (!data || typeof data!=='object' || Array.isArray(data))) return fail('Некорректный запрос.');
+  if (isLogin) return loginAdmin(request,env,data);
+  if (method==='POST' && path==='/api/admin/credential') {
+    return access==='owner' ? saveAdminCredential(env,data) : fail('Для смены пароля войдите через аккаунт владельца в ChatGPT.',403);
+  }
   if (method==='GET' && path==='/api/catalog') {
     const [items,storefront] = await Promise.all([catalog(db),getStorefront(db)]);
     return json({products:items,...storefront,brands:[...new Set([...brands,...items.map(p=>p.brand)])],shipping});
@@ -261,7 +259,8 @@ async function api(request, env, path) {
         catalog(db,true),
         getStorefront(db),
       ]);
-      return json({orders:orders.results,requests:requests.results,products:items,storefront});
+      const credential=access==='owner' ? await db.prepare('SELECT username FROM admin_credential WHERE id=1').first() : null;
+      return json({orders:orders.results,requests:requests.results,products:items,storefront,access,adminUsername:credential?.username});
     }
     if (method==='POST' && path==='/api/admin/product') return saveListing(db,env.BUCKET,data);
     if (method==='POST' && path==='/api/admin/storefront') return saveStorefront(db,data);

@@ -11,7 +11,6 @@ let cart = {};
 let loaded = false;
 let showAll = false;
 let toastTimer;
-let adminKey = '';
 let adminTab = 'products';
 let photoDraft;
 let adminData;
@@ -39,10 +38,9 @@ const cartLines = () => Object.entries(cart).flatMap(([id,quantity])=>{
 });
 const subtotal = () => cartLines().reduce((sum,{item,quantity})=>sum+item.price*quantity,0);
 
-async function api(path,data,admin=false) {
+async function api(path,data) {
   const headers = {'Accept':'application/json'};
   if (data) headers['Content-Type'] = 'application/json';
-  if (admin && adminKey) headers.Authorization = 'Bearer '+adminKey;
   const response = await fetch('/api/'+path,{headers,method:data?'POST':'GET',body:data?JSON.stringify(data):undefined});
   const result = await response.json().catch(()=>null);
   if (!response.ok || !result) {
@@ -263,12 +261,33 @@ function itemList(order) {
   return '<ul>'+JSON.parse(order.items).map(i=>`<li>${displayName(i)} · ${i.volume} л × ${i.quantity} · ${money(i.price*i.quantity)}</li>`).join('')+'</ul>';
 }
 function adminLogin() {
-  $('admin').innerHTML=`<div class="section-head"><div><h2>Управление магазином</h2><p>Заказы, заявки, цены и остатки</p></div><a class="plain" href="/">В магазин ${icon('arrow')}</a></div>
-    <p><a class="button gold" href="/signin-with-chatgpt?return_to=%2Fadmin" target="_top">Войти через ChatGPT</a></p><form class="stack" id="admin-login"><label>Ключ доступа<input type="password" name="key" required autocomplete="current-password"></label><button type="submit" class="button gold">Войти</button><p class="form-status" role="status" hidden></p></form>`;
+  $('admin').innerHTML=`<div class="section-head"><div><h2>Вход в админку</h2><p>AutoOil Premium</p></div><a class="plain" href="/">В магазин ${icon('arrow')}</a></div>
+    <div class="record admin-signin">
+      <form class="stack" id="admin-login">
+        <label>Логин<input name="username" required maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+        <label>Пароль<input type="password" name="password" required maxlength="128" autocomplete="current-password"></label>
+        <button type="submit" class="button gold">Войти</button>
+        <p class="form-status" role="status" hidden></p>
+      </form>
+      <p class="checkout-note">Чтобы задать или восстановить пароль, войдите через аккаунт владельца.</p>
+      <a class="button outline" href="/signin-with-chatgpt?return_to=%2Fadmin" target="_top">Войти через ChatGPT</a>
+    </div>`;
+}
+
+function credentialEditor() {
+  return `<form id="admin-credential" class="stack record admin-signin">
+    <h3>Логин и пароль</h3>
+    <label>Логин<input name="username" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false" value="${escape(adminData.adminUsername || '')}"></label>
+    <label>Новый пароль<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label>
+    <p class="checkout-note">Пароль должен содержать от 12 символов. При смене пароля предыдущие сеансы входа по паролю завершатся.</p>
+    <button type="submit" class="button gold">Сохранить логин и пароль</button>
+    <p class="form-status" role="status" hidden></p>
+  </form>`;
 }
 function showAdmin() {
-  const {orders,requests,products} = adminData;
+  const {orders,requests,products,access} = adminData;
   const tabs = [['orders','Заказы'],['requests','Заявки'],['products','Товары и цены'],['menu','Меню и категории'],['launch','Запуск продаж']];
+  if (access==='owner') tabs.push(['security','Вход и пароль']);
   const launch = () => `<article class="record legal-copy">
     <h3>Перед открытием продаж</h3>
     <ol>
@@ -292,8 +311,8 @@ function showAdmin() {
     products.map(p=>`<article class="inventory record"><strong>${displayName(p)} · ${p.volume} л</strong>
     <span>${money(p.price)}</span><span>${p.stock} шт.</span><span class="stock ${p.visible?'':'out'}">${p.visible?'На витрине':'Скрыт'}</span>
     <button class="button outline" data-edit-product="${p.id}">Редактировать</button></article>`).join('');
-  const content = {orders:ordersList,requests:requestList,products:productsList,menu:storefrontEditor,launch}[adminTab]();
-  $('admin').innerHTML=`<div class="section-head"><h2>Управление магазином</h2><a class="plain" href="/">В магазин ${icon('arrow')}</a></div>
+  const content = {orders:ordersList,requests:requestList,products:productsList,menu:storefrontEditor,security:credentialEditor,launch}[adminTab]();
+  $('admin').innerHTML=`<div class="section-head"><h2>Управление магазином</h2><div class="admin-actions">${access==='password'?'<button class="button outline" data-action="admin-logout">Выйти</button>':''}<a class="plain" href="/">В магазин ${icon('arrow')}</a></div></div>
     <div class="tabs">${tabs.map(([name,label])=>`<button class="button outline ${adminTab===name?'current':''}" data-tab="${name}">${label}</button>`).join('')}<button class="button outline" data-action="refresh-admin">Обновить</button></div>
     ${content || '<p class="empty">Пока записей нет.</p>'}`;
 }
@@ -334,7 +353,7 @@ async function saveStorefront(form) {
     card:row.querySelector('[name="category-card"]').checked,
   }));
   try {
-    await api('admin/storefront',{menu,categories},true);
+    await api('admin/storefront',{menu,categories});
     await loadAdmin();
     notify('Меню и категории сохранены');
   } catch(error) {formStatus(form,error.message,true);}
@@ -397,7 +416,7 @@ async function saveListing(form) {
   if (form.dataset.id) data.id=Number(form.dataset.id);
   data.visible=form.elements.visible.checked;
   try {
-    await api('admin/product',data,true);
+    await api('admin/product',data);
     await loadAdmin();
     $('dialog').close();
     notify('Товар сохранён');
@@ -405,13 +424,13 @@ async function saveListing(form) {
   finally {pending(form,false);}
 }
 async function loadAdmin() {
-  adminData = await api('admin/data',null,true);
+  adminData = await api('admin/data');
   showAdmin();
 }
 async function adminMutation(path,data,button,refresh=true) {
   button.disabled=true;
   try {
-    await api('admin/'+path,data,true);
+    await api('admin/'+path,data);
     if (refresh) await loadAdmin();
     notify('Изменения сохранены');
   } catch(error) { notify(error.message); }
@@ -452,6 +471,14 @@ document.addEventListener('click',event=>{
   }
   if (d.action==='catalog') { $('dialog').close(); focusCatalog(); }
   if (d.action==='refresh-admin') loadAdmin().catch(error=>notify(error.message));
+  if (d.action==='admin-logout') {
+    button.disabled=true;
+    api('admin/logout',{}).then(()=>{
+      adminData=null;
+      adminTab='products';
+      adminLogin();
+    }).catch(error=>notify(error.message)).finally(()=>{button.disabled=false;});
+  }
   if (d.editProduct) {
     editListing(adminData.products.find(p=>p.id===Number(d.editProduct)));
   }
@@ -486,12 +513,15 @@ document.addEventListener('submit',async event=>{
     const message = ['Здравствуйте! Нужна помощь с подбором масла.', vehicle, categoryName, details].filter(Boolean).join('\n');
     location.assign(whatsappUrl(message));
   }
-  if (form.id==='admin-login') {
+  if (form.id==='admin-login' || form.id==='admin-credential') {
     event.preventDefault();
-    adminKey=form.elements.key.value.trim();
     pending(form,true);
-    try {await loadAdmin();}
-    catch(error) {adminKey='';formStatus(form,error.message,true);}
+    const isLogin=form.id==='admin-login';
+    try {
+      await api(isLogin?'admin/login':'admin/credential',Object.fromEntries(new FormData(form)));
+      await loadAdmin();
+      if (!isLogin) notify('Логин и пароль сохранены.');
+    } catch(error) {formStatus(form,error.message,true);}
     finally {pending(form,false);}
   }
   if (form.id==='storefront-form') {event.preventDefault();await saveStorefront(form);}

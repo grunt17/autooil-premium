@@ -29,6 +29,13 @@
       "when": 1794830401000,
       "tag": "0003_store_editor",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1794830402000,
+      "tag": "0004_admin_login",
+      "breakpoints": true
     }
   ]
 }

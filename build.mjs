@@ -13,3 +13,4 @@ await mkdir('dist/server',{recursive:true});
 await writeFile('dist/server/assets.mjs','export default '+JSON.stringify(assets)+';\n');
 await copyFile('server/catalog.mjs','dist/server/catalog.mjs');
 await copyFile('server/index.js','dist/server/index.js');
+await copyFile('server/admin-auth.mjs','dist/server/admin-auth.mjs');
