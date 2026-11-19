@@ -585,9 +585,9 @@ async function playHeroIntro() {
       canvas.width=pixelsWide;
       canvas.height=pixelsHigh;
     }
-    const mobile=matchMedia('(max-width: 550px)').matches;
+    const mobile=matchMedia('(max-width: 850px)').matches;
     const scale=Math.max(width/artworkWidth,height/artworkHeight);
-    const left=(width-artworkWidth*scale)*(mobile ? .6 : .5);
+    const left=(width-artworkWidth*scale)*(mobile ? .85 : .5);
     const top=(height-artworkHeight*scale)*(mobile ? .5 : .54);
     ctx.setTransform(ratio*scale,0,0,ratio*scale,left*ratio,top*ratio);
     ctx.drawImage(image,0,0,artworkWidth,artworkHeight);
