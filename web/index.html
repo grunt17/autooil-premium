@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#12161b">
   <title>AutoOil Premium — интернет-магазин автомасел</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/style.css?v=5">
-  <script type="module" src="/app.js?v=5"></script>
+  <link rel="stylesheet" href="/style.css?v=6">
+  <script type="module" src="/app.js?v=6"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -39,14 +39,13 @@
       </nav>
       <form class="search" id="search" role="search"><input type="search" id="query" aria-label="Поиск по каталогу" placeholder="Поиск по товарам…"><button aria-label="Искать"><svg><use href="#search-icon"/></svg></button></form>
       <div class="header-actions">
-        <button class="icon-button" id="account" aria-label="Тестовые заказы" title="Тестовые заказы"><svg><use href="#person"/></svg></button>
+        <a class="icon-button" href="#contacts" aria-label="Связаться с магазином" title="Связаться с магазином"><svg><use href="#person"/></svg></a>
         <button class="icon-button basket" id="basket" aria-label="Корзина"><svg><use href="#cart"/></svg><span id="cart-count">0</span></button>
         <button class="icon-button menu" id="menu-button" aria-label="Меню" aria-expanded="false"><svg><use href="#menu"/></svg></button>
       </div>
     </div>
   </header>
   <main id="storefront">
-    <div class="demo-banner"><div class="wrap">Демонстрационная витрина. Продажи, оплата и приём заявок пока закрыты. <a href="/legal/seller">Сведения о продавце</a></div></div>
     <section class="hero">
       <div class="wrap hero-inner">
         <div class="hero-copy">
@@ -58,9 +57,9 @@
       </div>
       <div class="hero-benefits"><div class="wrap benefits-grid">
         <div><svg><use href="#shield"/></svg><span><strong>Подбор по допускам</strong><small>По требованиям производителя</small></span></div>
-        <div><svg><use href="#truck"/></svg><span><strong>Доставка и самовывоз</strong><small>Пример для Набережных Челнов</small></span></div>
+        <div><svg><use href="#truck"/></svg><span><strong>Доставка и самовывоз</strong><small>Уточните условия заказа</small></span></div>
         <div><svg><use href="#headset"/></svg><span><strong>Помощь с выбором</strong><small>По инструкции автомобиля</small></span></div>
-        <div><svg><use href="#tag"/></svg><span><strong>Оплата при получении</strong><small>Планируемый способ</small></span></div>
+        <div><svg><use href="#tag"/></svg><span><strong>Способы оплаты</strong><small>Уточните при заказе</small></span></div>
       </div></div>
     </section>
     <section class="category-section">
@@ -95,23 +94,23 @@
         </div>
         <form id="consult-form" class="consult-form" method="dialog" aria-describedby="consult-note">
           <h3>Заявка на подбор масла</h3>
-          <p id="consult-note">Демонстрационная форма. Для связи воспользуйтесь кнопками внизу страницы.</p>
+          <p id="consult-note">Укажите данные автомобиля. В WhatsApp откроется готовое сообщение, которое можно отправить магазину.</p>
           <div class="form-grid">
             <label>Марка и модель авто<input name="vehicle" placeholder="Например, Kia Rio" maxlength="100" required></label>
             <label>Что нужно подобрать?<select name="category" id="consult-category" required><option value="">Выберите категорию</option></select></label>
           </div>
           <label>Год и двигатель<textarea name="details" rows="2" maxlength="250" placeholder="Например, 2020 год, 1.6 л"></textarea></label>
-          <button class="button gold" type="submit">Проверить форму <svg><use href="#arrow"/></svg></button>
+          <button class="button gold" type="submit">Открыть в WhatsApp <svg><use href="#arrow"/></svg></button>
           <p class="form-status" role="status" hidden></p>
         </form>
       </div>
     </section>
     <section class="wrap delivery" id="delivery">
-      <div class="section-head"><div><h2>Доставка и оплата</h2><p>Пример расчёта. Тарифы и сроки продаж ещё не утверждены.</p></div></div>
+      <div class="section-head"><div><h2>Доставка и оплата</h2><p>Уточните условия получения и оплаты у менеджера.</p></div></div>
       <div class="delivery-grid">
-        <div><svg><use href="#truck"/></svg><h3>Доставка по городу</h3><p>Набережные Челны, 490 ₽. Условная стоимость для демонстрации расчёта.</p></div>
-        <div><svg><use href="#person"/></svg><h3>Самовывоз</h3><p>Бесплатно. Адрес и график появятся перед открытием магазина.</p></div>
-        <div><svg><use href="#tag"/></svg><h3>Оплата при получении</h3><p>Планируемый способ. Сейчас оплата недоступна.</p></div>
+        <div><svg><use href="#truck"/></svg><h3>Доставка</h3><p>Сообщите город или район, чтобы уточнить сроки и стоимость.</p></div>
+        <div><svg><use href="#person"/></svg><h3>Самовывоз</h3><p>Уточните адрес и время выдачи при оформлении заказа.</p></div>
+        <div><svg><use href="#tag"/></svg><h3>Оплата</h3><p>Подтвердите итоговую сумму и способ оплаты перед покупкой.</p></div>
       </div>
     </section>
   </main>
@@ -120,12 +119,12 @@
     <div class="wrap contact-strip">
       <h2>Связаться с магазином</h2>
       <nav class="contact-actions" aria-label="Способы связи">
-        <a class="button" href="https://wa.me/79950093945" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+        <a class="button" id="whatsapp-contact" href="https://wa.me/79950093945" target="_blank" rel="noopener noreferrer">WhatsApp</a>
         <a class="button" href="https://t.me/MonolithNorth" target="_blank" rel="noopener noreferrer">Telegram</a>
         <a class="button" href="tel:+79950093945">Позвонить <span>+7 995 009-39-45</span></a>
       </nav>
     </div>
-    <div class="wrap footer-row"><a class="logo" href="/"><span class="logo-mark"><svg><use href="#drop"/></svg></span><span><strong>AUTO<span>OIL</span></strong><small>PREMIUM</small></span></a><nav class="legal-footer" aria-label="Юридическая информация"><a href="/legal/seller">Сведения о продавце</a><a href="/legal/offer">Оферта</a><a href="/legal/returns">Возврат и претензии</a><a href="/legal/privacy">Персональные данные</a></nav><a href="/admin">Управление магазином</a></div></footer>
+    <div class="wrap footer-row"><a class="logo" href="/"><span class="logo-mark"><svg><use href="#drop"/></svg></span><span><strong>AUTO<span>OIL</span></strong><small>PREMIUM</small></span></a><nav class="legal-footer" aria-label="Юридическая информация"><a href="/legal/seller">Контакты магазина</a><a href="/legal/offer">Как заказать</a><a href="/legal/returns">Возврат и претензии</a><a href="/legal/privacy">Персональные данные</a></nav><a href="/admin">Управление магазином</a></div></footer>
   <dialog id="dialog">
     <div class="dialog-head"><h2 id="dialog-title"></h2><button class="icon-button" id="dialog-close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
     <div id="dialog-body"></div>

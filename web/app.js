@@ -58,7 +58,6 @@ function card(item) {
     <button class="product-media" data-product="${item.id}" aria-label="О товаре ${escape(item.name)}">${picture(item)}</button>
     <button class="product-title" data-product="${item.id}">${displayName(item)}</button>
     <p class="product-meta">${escape(item.spec)} · ${item.volume} л</p>
-    <p class="stock ${item.stock?'':'out'}">${item.stock?'Пример наличия':'Недоступно'}</p>
     <p class="price">${money(item.price)}</p>${addButton(item)}</article>`;
 }
 
@@ -104,7 +103,7 @@ function renderFilters() {
   $('viscosity-filter').insertAdjacentHTML('beforeend',[...new Set(catalog.products.map(p=>p.viscosity))].sort().map(v=>opt(v)).join(''));
   const categoryIcons = ['drop','gear','shift','gear','brake','temp'];
   $('categories').innerHTML = catalog.categories.slice(0,6).map((c,index)=>`<button class="category" data-category="${c.id}">
-    <img src="/assets/category-${index}.webp" alt="" width="180" height="112"><span class="category-icon">${icon(categoryIcons[index])}</span>
+    <img src="/assets/category-${index}.webp?v=2" alt="" width="480" height="320"><span class="category-icon">${icon(categoryIcons[index])}</span>
     <span class="category-label"><strong>${escape(c.name)}</strong><small>${escape(c.description)}</small></span></button>`).join('');
   $('brand-grid').innerHTML = catalog.brands.map((b,index)=>`<button class="brand" data-brand="${escape(b)}" aria-label="${escape(b)}" aria-pressed="false">
     ${index<10?`<img src="/assets/brand-${index}.webp" alt="" loading="lazy">`:escape(b)}</button>`).join('');
@@ -174,10 +173,10 @@ const productInfo = [
 function details(item) {
   const info = item.compliance || {};
   modal(item.name,`<div class="details"><div class="details-media">${picture(item)}</div><div>
-    <dl>${[['Бренд',item.brand],['Категория',category(item.category)?.name],['Вязкость / тип',item.viscosity],['Объём',item.volume+' л'],['Спецификация',item.spec],['Остаток',item.stock+' шт.'],...productInfo.map(([key,label])=>[label,info[key] || 'Данные готовятся'])].map(([k,v])=>`<div><dt>${k}</dt><dd>${escape(v)}</dd></div>`).join('')}</dl>
+    <dl>${[['Бренд',item.brand],['Категория',category(item.category)?.name],['Вязкость / тип',item.viscosity],['Объём',item.volume+' л'],['Спецификация',item.spec],...productInfo.map(([key,label])=>[label,info[key]])].filter(([,value])=>value).map(([k,v])=>`<div><dt>${k}</dt><dd>${escape(v)}</dd></div>`).join('')}</dl>
     ${info.registryUrl
       ? `<p class="checkout-note"><a href="${escape(info.registryUrl)}" target="_blank" rel="noopener noreferrer">Документ о соответствии в реестре</a></p>`
-      : '<p class="checkout-note">Сведения об обязательном подтверждении соответствия будут указаны перед продажей.</p>'}
+      : '<p class="checkout-note">Документ о соответствии можно запросить у магазина.</p>'}
     <p class="checkout-note">Сверьте спецификацию с руководством автомобиля перед покупкой. Изображение иллюстративное.</p>
     <p class="price">${money(item.price)}</p>${addButton(item,'gold')} <button data-action="cart" class="button outline">В корзину магазина ${icon('arrow')}</button>
     </div></div>`);
@@ -190,34 +189,23 @@ function openCart(focus) {
     modal('Корзина','<div class="stack"><p>Добавьте нужное масло из каталога.</p><button class="button gold" data-action="catalog">Перейти в каталог</button></div>');
     return;
   }
+  const message = ['Здравствуйте! Хочу уточнить наличие и заказать:', ...items.map(({item,quantity})=>
+    `• ${item.name}, ${item.viscosity}, ${item.volume} л — ${quantity} шт.`)].join('\n');
   const changed = items.some(({item,quantity})=>quantity>item.stock);
   modal('Корзина',`${items.map(({item,quantity})=>`<div class="line-item">
     <div><strong>${displayName(item)}</strong><small>${item.volume} л · ${money(item.price)} за шт.</small>${quantity>item.stock?`<small class="stock out">Доступно ${item.stock} шт.</small>`:''}</div>
     <div class="quantity"><button data-minus="${item.id}" aria-label="Уменьшить количество">−</button><span>${quantity}</span><button data-plus="${item.id}" aria-label="Увеличить количество" ${quantity>=Math.min(item.stock,99)?'disabled':''}>+</button></div>
     <strong>${money(item.price*quantity)}</strong><button class="icon-button" data-remove="${item.id}" aria-label="Удалить ${escape(item.name)}">${icon('close')}</button></div>`).join('')}
     <div class="subtotal"><span>Товары</span><span>${money(subtotal())}</span></div>
-    <button class="button gold" data-action="checkout" ${changed?'disabled':''}>Тестовое оформление ${icon('arrow')}</button>
+    ${changed?'':`<a class="button gold" href="${escape(whatsappUrl(message))}" target="_blank" rel="noopener noreferrer">Заказать в WhatsApp ${icon('arrow')}</a>`}
     ${changed?'<p class="stock out">Скорректируйте количество по доступным остаткам.</p>':''}`);
   if (focus) document.querySelector(focus)?.focus();
 }
 
-function updateCheckout(form) {
-  const shipping = catalog.shipping[form.elements.delivery.value];
-  $('order-total').textContent = money(subtotal()+shipping.price);
-}
-function checkout() {
-  const lines = cartLines();
-  if (!lines.length || lines.some(({item,quantity})=>quantity>item.stock)) return openCart();
-  modal('Тестовое оформление',`<form class="stack" id="checkout-form">
-    <p class="checkout-note">Демонстрация без оплаты и передачи данных. <a href="/legal/privacy">Обработка персональных данных</a></p>
-    <ul>${lines.map(({item,quantity})=>`<li>${displayName(item)} · ${item.volume} л × ${quantity} · ${money(item.price*quantity)}</li>`).join('')}</ul>
-    <label>Способ получения<select name="delivery">${Object.entries(catalog.shipping).map(([id,s])=>opt(id,s.name+' · '+(s.price?money(s.price):'бесплатно'))).join('')}</select></label>
-    <p class="checkout-note">Пример расчёта с оплатой при получении.</p>
-    <div class="subtotal"><span>Итого с доставкой</span><span id="order-total"></span></div>
-    <p class="checkout-note"><a href="/legal/offer" target="_blank" rel="noopener">Проект оферты</a> · <a href="/legal/returns" target="_blank" rel="noopener">Возврат и претензии</a></p>
-    <button type="submit" class="button gold">Создать тестовый заказ</button>
-    <button type="button" class="plain" data-action="cart">Вернуться в корзину</button></form>`);
-  updateCheckout($('checkout-form'));
+function whatsappUrl(message) {
+  const url = new URL($('whatsapp-contact').href);
+  url.searchParams.set('text',message);
+  return url.href;
 }
 
 function formStatus(form,text,error=false) {
@@ -229,34 +217,9 @@ function formStatus(form,text,error=false) {
 function pending(form,value) {
   form.querySelector('button[type="submit"]').disabled=value;
 }
-function demoOrders() {
-  const orders = readLocal('autooil-demo-orders',[]);
-  return Array.isArray(orders) ? orders : [];
-}
-function submitCheckout(form) {
-  const delivery = catalog.shipping[form.elements.delivery.value];
-  const lines = cartLines();
-  if (!delivery || !lines.length) return openCart();
-  const items = lines.map(({item,quantity})=>({
-    name:item.name,viscosity:item.viscosity,volume:item.volume,price:item.price,quantity,
-  }));
-  const id = crypto.randomUUID();
-  const total = subtotal()+delivery.price;
-  setLocal('autooil-demo-orders',[{id,created_at:new Date().toISOString(),total,items:JSON.stringify(items)},...demoOrders()].slice(0,20));
-  cart={};
-  syncCart();
-  modal('Тестовый заказ',`<div class="stack"><p class="success">${icon('check')} Номер ${reference(id)}</p><p>Пример суммы к оплате — <strong>${money(total)}</strong>.</p><button class="button gold" data-action="account">Тестовые заказы</button></div>`);
-}
-
 function itemList(order) {
   return '<ul>'+JSON.parse(order.items).map(i=>`<li>${displayName(i)} · ${i.volume} л × ${i.quantity} · ${money(i.price*i.quantity)}</li>`).join('')+'</ul>';
 }
-function openAccount() {
-  const orders = demoOrders();
-  const records = orders.map(order=>`<article class="record"><h3>${escape(reference(order.id))}</h3><p>${date(order.created_at)} · ${money(order.total)}</p>${itemList(order)}</article>`).join('');
-  modal('Тестовые заказы',records || '<p class="empty">Здесь появятся заказы, созданные в этом браузере.</p>');
-}
-
 function adminLogin() {
   $('admin').innerHTML=`<div class="section-head"><div><h2>Управление магазином</h2><p>Заказы, заявки, цены и остатки</p></div><a class="plain" href="/">В магазин ${icon('arrow')}</a></div>
     <form class="stack" id="admin-login"><label>Ключ доступа<input type="password" name="key" required autocomplete="current-password"></label><button type="submit" class="button gold">Войти</button><p class="form-status" role="status" hidden></p></form>`;
@@ -358,8 +321,6 @@ document.addEventListener('click',event=>{
   if (d.minus && quantity(Number(d.minus),-1)) openCart(`[data-minus="${d.minus}"]`);
   if (d.remove && quantity(Number(d.remove),null)) openCart();
   if (d.action==='cart') openCart();
-  if (d.action==='checkout') checkout();
-  if (d.action==='account') openAccount();
   if (d.action==='catalog') { $('dialog').close(); focusCatalog(); }
   if (d.action==='refresh-admin') loadAdmin().catch(error=>notify(error.message));
   if (d.editProduct) {
@@ -373,10 +334,17 @@ document.addEventListener('click',event=>{
 document.addEventListener('submit',async event=>{
   const form=event.target;
   if (form.id==='search') {event.preventDefault();renderProducts();focusCatalog();}
-  if (form.id==='checkout-form') {event.preventDefault();submitCheckout(form);}
   if (form.id==='consult-form') {
     event.preventDefault();
-    formStatus(form,'Поля заполнены. Для отправки сообщения откройте WhatsApp внизу страницы.');
+    const vehicle = form.elements.vehicle.value.trim();
+    if (!vehicle) {
+      formStatus(form,'Укажите марку и модель автомобиля.',true);
+      return;
+    }
+    const categoryName = form.elements.category.selectedOptions[0].textContent;
+    const details = form.elements.details.value.trim();
+    const message = ['Здравствуйте! Нужна помощь с подбором масла.', vehicle, categoryName, details].filter(Boolean).join('\n');
+    location.assign(whatsappUrl(message));
   }
   if (form.id==='admin-login') {
     event.preventDefault();
@@ -389,11 +357,7 @@ document.addEventListener('submit',async event=>{
   if (form.id==='listing-form') {event.preventDefault();await saveListing(form);}
 });
 $('consult-form').addEventListener('input',event=>formStatus(event.currentTarget,''));
-document.addEventListener('change',event=>{
-  if (event.target.form?.id==='checkout-form' && event.target.name==='delivery') updateCheckout(event.target.form);
-});
 $('basket').addEventListener('click',()=>openCart());
-$('account').addEventListener('click',openAccount);
 $('dialog-close').addEventListener('click',()=>$('dialog').close());
 $('dialog').addEventListener('click',event=>{if(event.target===$('dialog')) $('dialog').close();});
 $('menu-button').addEventListener('click',()=>{
