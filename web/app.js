@@ -99,6 +99,7 @@ function renderProducts() {
 
 function renderFilters() {
   $('category-filter').insertAdjacentHTML('beforeend',opt('transmission','Трансмиссионные масла')+catalog.categories.map(c=>opt(c.id,c.name)).join(''));
+  $('consult-category').insertAdjacentHTML('beforeend',catalog.categories.map(c=>opt(c.id,c.name)).join(''));
   $('brand-filter').insertAdjacentHTML('beforeend',catalog.brands.map(b=>opt(b)).join(''));
   $('viscosity-filter').insertAdjacentHTML('beforeend',[...new Set(catalog.products.map(p=>p.viscosity))].sort().map(v=>opt(v)).join(''));
   const categoryIcons = ['drop','gear','shift','gear','brake','temp'];
@@ -373,6 +374,10 @@ document.addEventListener('submit',async event=>{
   const form=event.target;
   if (form.id==='search') {event.preventDefault();renderProducts();focusCatalog();}
   if (form.id==='checkout-form') {event.preventDefault();submitCheckout(form);}
+  if (form.id==='consult-form') {
+    event.preventDefault();
+    formStatus(form,'Поля заполнены. Для отправки сообщения откройте WhatsApp внизу страницы.');
+  }
   if (form.id==='admin-login') {
     event.preventDefault();
     adminKey=form.elements.key.value.trim();
@@ -383,6 +388,7 @@ document.addEventListener('submit',async event=>{
   }
   if (form.id==='listing-form') {event.preventDefault();await saveListing(form);}
 });
+$('consult-form').addEventListener('input',event=>formStatus(event.currentTarget,''));
 document.addEventListener('change',event=>{
   if (event.target.form?.id==='checkout-form' && event.target.name==='delivery') updateCheckout(event.target.form);
 });
