@@ -672,85 +672,50 @@ function playHeroIntro() {
   const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
   const video=$('hero-motion');
   const fallback=$('hero-motion-fallback');
-  const control=$('hero-motion-control');
   let pending;
-  let fallbackEnd;
-  let fallbackActive=false;
-  let requested=false;
 
-  function updateControl() {
-    control.textContent=video.ended ? 'Повторить'
-      : fallbackActive ? 'Остановить' : !video.paused && video.readyState>=2 ? 'Пауза'
-      : 'Включить анимацию';
-  }
-
-  function stopFallback() {
-    clearTimeout(fallbackEnd);
-    fallbackActive=false;
+  function hideFallback() {
     fallback.hidden=true;
     fallback.removeAttribute('src');
   }
 
   function startFallback() {
     clearTimeout(pending);
-    if (!requested || (!video.paused && video.readyState>=2) || fallback.hasAttribute('src')) return;
+    if (reducedMotion.matches || fallback.hasAttribute('src')) return;
     fallback.src=fallback.dataset.src;
     fallback.hidden=false;
   }
 
   function startVideo() {
-    requested=true;
+    if (reducedMotion.matches || document.hidden) return;
     if (!video.hasAttribute('src')) video.src=video.dataset.src;
-    else if (video.error) video.load();
     clearTimeout(pending);
     pending=setTimeout(startFallback,1400);
     void video.play().catch(startFallback);
   }
 
-  fallback.addEventListener('load',()=>{
-    fallbackActive=true;
-    updateControl();
-    fallbackEnd=setTimeout(()=>{
-      fallbackActive=false;
-      control.textContent='Повторить';
-    },10000);
-  });
-  fallback.addEventListener('error',()=>{
-    stopFallback();
-    updateControl();
-  });
-
   video.addEventListener('playing',()=>{
-    if (!requested) { video.pause(); return; }
+    if (reducedMotion.matches) { video.pause(); return; }
     clearTimeout(pending);
-    stopFallback();
-    updateControl();
+    hideFallback();
   });
-  for (const event of ['pause','ended']) video.addEventListener(event,updateControl);
   video.addEventListener('error',startFallback);
+  fallback.addEventListener('error',hideFallback);
 
-  function pauseAnimation() {
-    requested=false;
-    clearTimeout(pending);
-    stopFallback();
-    video.pause();
-    updateControl();
-  }
-
-  control.addEventListener('click',()=>{
-    if (fallbackActive || (!video.paused && !video.ended)) pauseAnimation();
-    else {
-      stopFallback();
-      startVideo();
-    }
-  });
   reducedMotion.addEventListener('change',event=>{
-    if (event.matches) pauseAnimation();
+    if (!event.matches) { startVideo(); return; }
+    clearTimeout(pending);
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    hideFallback();
+  });
+  document.addEventListener('visibilitychange',()=>{
+    if (!document.hidden && video.paused && fallback.hidden) startVideo();
   });
 
   video.muted=true;
-  control.hidden=false;
-  if (!reducedMotion.matches) startVideo();
+  startVideo();
 }
 
 syncCart(false);

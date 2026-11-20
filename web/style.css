@@ -188,15 +188,10 @@ dialog{max-width:min(100vw - 24px,630px);width:100%;max-height:calc(100dvh - 26p
 
 .hero::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(90deg,#101413ef 0%,#10141380 38%,transparent 74%)}
 .hero-inner{position:relative}
-.hero-motion-control{position:absolute;right:0;bottom:12px;min-height:44px;padding:6px 12px;background:#101413df;color:#efe9db;border:1px solid #e4bd7570;border-radius:8px;font-size:13px}
-.hero-motion-control:hover{border-color:var(--gold);color:var(--gold)}
 .product,.brand{border-color:var(--line)}
 .filter-chip:hover,.filter-chip[aria-pressed=true]{background:var(--pale);border-color:#a67a43;color:#4a341d}
 @media(max-width:850px){
   .hero::before{background-position:70% 50%}
   .hero-motion{object-position:70% 50%}
   .hero::after{background:linear-gradient(90deg,#101413ed,#10141349 88%),linear-gradient(0deg,#101413a1,transparent 52%)}
-}
-@media(max-width:550px){
-  .hero-inner{padding-bottom:66px}
 }
