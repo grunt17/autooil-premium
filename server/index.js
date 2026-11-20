@@ -206,11 +206,65 @@ async function updateOrder(db, id, status) {
   return json({ok:true});
 }
 
+const orderRecipient = 'ronnikarl5@gmail.com';
+const orderEmailEnabled = env => Boolean(env.ORDER_MAIL_API_KEY?.trim() && env.ORDER_MAIL_FROM?.trim());
+const orderPrice = new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0});
+
+async function sendCartOrder(env,data) {
+  if (!orderEmailEnabled(env)) return fail('Отправка с сайта недоступна. Передайте заказ в WhatsApp.',503);
+  if (typeof data.id!=='string' || !orderIdPattern.test(data.id) || !Array.isArray(data.items) ||
+      data.items.length<1 || data.items.length>30) return fail('Проверьте состав корзины.');
+  const seen = new Set();
+  for (const line of data.items) {
+    if (!Number.isInteger(line?.id) || line.id<1 || seen.has(line.id) ||
+        !Number.isInteger(line.quantity) || line.quantity<1 || line.quantity>99 ||
+        !Number.isInteger(line.price) || line.price<1) return fail('Проверьте состав корзины.');
+    seen.add(line.id);
+  }
+
+  const current = new Map((await catalog(env.DB)).map(item=>[item.id,item]));
+  const order = data.items.map(({id,quantity,price})=>({item:current.get(id),quantity,price}));
+  if (order.some(({item,quantity,price})=>!item || quantity>item.stock || price!==item.price)) {
+    return fail('Цены или остатки изменились. Проверьте корзину и отправьте заказ снова.',409);
+  }
+
+  const window = Math.floor(Date.now()/300000);
+  const budget = await bind(env.DB,`INSERT INTO order_mail_limit (id,window,hits) VALUES (1,?,1)
+    ON CONFLICT(id) DO UPDATE SET
+      hits=CASE WHEN order_mail_limit.window=excluded.window THEN order_mail_limit.hits+1 ELSE 1 END,
+      window=excluded.window
+    WHERE order_mail_limit.window<>excluded.window OR order_mail_limit.hits<30
+    RETURNING hits`,window).first();
+  if (!budget) return json({error:'Слишком много заказов. Повторите через несколько минут или напишите в магазин.'},429);
+
+  const number = data.id.slice(0,8).toUpperCase();
+  const total = order.reduce((sum,line)=>sum+line.price*line.quantity,0);
+  const text = [
+    'Заказ №'+number+' из корзины AutoOil Premium',
+    '',
+    ...order.map(({item,quantity,price})=>`• ${item.name} · ${item.viscosity} · ${item.volume} л — ${quantity} шт. × ${orderPrice.format(price)}`),
+    '',
+    'Сумма товаров: '+orderPrice.format(total),
+    'Оплата и доставка согласуются с покупателем. Покупатель может назвать номер заказа при обращении.',
+  ].join('\n');
+  const delivery = await fetch('https://api.resend.com/emails',{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),
+    headers:{Authorization:'Bearer '+env.ORDER_MAIL_API_KEY.trim(),'Content-Type':'application/json','Idempotency-Key':'autooil-order/'+data.id},
+    body:JSON.stringify({from:env.ORDER_MAIL_FROM.trim(),to:[orderRecipient],subject:'AutoOil Premium — заказ №'+number,text}),
+  });
+  const result = await delivery.json().catch(()=>null);
+  if (!delivery.ok || typeof result?.id!=='string') {
+    console.warn('Order email rejected',delivery.status);
+    return fail('Не удалось отправить заказ. Повторите попытку или свяжитесь с магазином.',502);
+  }
+  return json({number},201);
+}
+
 const postLimits = new Map([
   ['/api/admin/login',4096], ['/api/admin/logout',1024], ['/api/admin/credential',4096],
   ['/api/admin/product',440000], ['/api/admin/storefront',16384],
   ['/api/admin/order',4096], ['/api/admin/request',4096],
-  ['/api/orders',16384], ['/api/requests',8192],
+  ['/api/cart-order',8192], ['/api/orders',16384], ['/api/requests',8192],
 ]);
 const catalogPath = '/api/catalog';
 const catalogTtlSeconds = 20;
@@ -270,7 +324,8 @@ function catalogResponse(body,status,seconds=0) {
   }});
 }
 
-async function publicCatalog(request,db,context) {
+async function publicCatalog(request,env,context) {
+  const db = env.DB;
   const fresh = new URL(request.url).searchParams.get('fresh') === '1';
   const key = fresh ? null : catalogCacheKey(request);
   const started = Date.now();
@@ -289,7 +344,7 @@ async function publicCatalog(request,db,context) {
   }
 
   const [items,storefront] = await Promise.all([catalog(db),getStorefront(db)]);
-  const body = JSON.stringify({products:items,...storefront,brands:[...new Set([...brands,...items.map(p=>p.brand)])],shipping});
+  const body = JSON.stringify({products:items,...storefront,brands:[...new Set([...brands,...items.map(p=>p.brand)])],shipping,orderEmailEnabled:orderEmailEnabled(env)});
   if (fresh) return catalogResponse(body,'bypass');
   if (revision!==catalogRevision) return catalogResponse(body,'miss');
   catalogMemo = {url:key.url,body,expiresAt:Date.now()+catalogTtlSeconds*1000};
@@ -332,7 +387,8 @@ async function api(request, env, path, context) {
   if (method==='POST' && path==='/api/admin/credential') {
     return access==='owner' ? saveAdminCredential(env,data) : fail('Для смены пароля войдите через аккаунт владельца в ChatGPT.',403);
   }
-  if (method==='GET' && path===catalogPath) return publicCatalog(request,db,context);
+  if (method==='GET' && path===catalogPath) return publicCatalog(request,env,context);
+  if (method==='POST' && path==='/api/cart-order') return sendCartOrder(env,data);
   if (path==='/api/orders') {
     if (!account) return fail('Войдите в аккаунт, чтобы оформлять и просматривать заказы.',401);
     if (method==='POST') return checkout(db,account,data);

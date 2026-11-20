@@ -227,11 +227,18 @@ function openCart(focus,notice='',ready=false) {
     return;
   }
   const unavailable=items.some(({item,quantity})=>quantity>item.stock);
+  const emailEnabled=catalog.orderEmailEnabled===true;
   const action=unavailable
     ? '<button class="button gold" data-action="fix-cart">Скорректировать количество</button>'
     : ready
       ? `<a class="button gold" id="cart-send" href="${escape(whatsappUrl(cartOrderText(items)))}" target="_blank" rel="noopener noreferrer">Отправить через WhatsApp ${icon('arrow')}</a>`
-      : `<button class="button gold" data-action="check-cart">Продолжить в WhatsApp ${icon('arrow')}</button>`;
+      : emailEnabled
+        ? `<button type="button" class="button gold" data-action="send-order">Отправить заказ ${icon('arrow')}</button>`
+        : `<button type="button" class="button gold" data-action="check-cart">Продолжить в WhatsApp ${icon('arrow')}</button>`;
+  const message=unavailable ? 'Проверьте количество с учётом остатков.'
+    : ready ? 'Проверьте сообщение и отправьте его в WhatsApp.'
+    : emailEnabled ? 'Список товаров поступит на почту магазина. Для согласования доставки и оплаты свяжитесь с магазином и назовите номер заказа.'
+    : 'Отправка с сайта недоступна. Вы можете передать заказ магазину через WhatsApp.';
   modal('Корзина',`<div class="cart-items">${items.map(({item,quantity})=>`<div class="line-item">
     <div class="cart-product"><span class="cart-photo">${picture(item)}</span><div><strong>${displayName(item)}</strong><small>${item.volume} л · ${money(item.price)} за шт.</small>
     ${quantity>item.stock?`<small class="stock out">${item.stock?'Доступно '+item.stock+' шт.':'Нет в наличии'}</small>`:''}</div></div>
@@ -239,9 +246,10 @@ function openCart(focus,notice='',ready=false) {
     <strong>${money(item.price*quantity)}</strong><button class="icon-button" data-remove="${item.id}" aria-label="Удалить ${escape(item.name)}">${icon('close')}</button>
     </div>`).join('')}</div>
     <div class="subtotal"><span>Сумма товаров</span><span>${money(subtotal())}</span></div>
-    <p class="checkout-note" id="cart-status" role="status">${escape(notice || (unavailable?'Проверьте количество с учётом остатков.':ready?'Проверьте сообщение и отправьте его в WhatsApp. Доставку и итоговую сумму уточнит магазин.':'Проверим цены и остатки, затем подготовим сообщение в WhatsApp. Условия доставки и оплаты подтвердит магазин.'))}</p>
+    <p class="checkout-note" id="cart-status" role="status">${escape(notice || message)}</p>
     <div class="cart-actions">${action}
       ${ready?'<button class="button outline" data-action="copy-cart">Скопировать заказ</button>':''}
+      ${emailEnabled && !ready && !unavailable?'<button class="plain" data-action="check-cart">Отправить в WhatsApp</button>':''}
       <button class="plain" data-action="catalog">Продолжить покупки</button>
     </div>`,'cart');
   if (focus) ($('dialog-body').querySelector(focus) || $('dialog-body').querySelector('.cart-actions .button')).focus({preventScroll:true});
@@ -264,6 +272,53 @@ async function prepareCart(button) {
   } catch {
     if (button.isConnected) $('cart-status').textContent='Не удалось проверить цены и остатки. Попробуйте ещё раз.';
   } finally {button.disabled=false;}
+}
+
+function newOrderAttempt(items) {
+  const key = 'autooil-email-order';
+  const signature=JSON.stringify(items);
+  const attempt={signature,id:crypto.randomUUID(),time:Date.now()};
+  try {
+    const previous=JSON.parse(sessionStorage.getItem(key));
+    if (previous?.signature===signature && attempt.time-previous.time<12*60*60*1000) return previous.id;
+    sessionStorage.setItem(key,JSON.stringify(attempt));
+  } catch {}
+  return attempt.id;
+}
+
+let sendingOrder=false;
+async function sendOrder(button) {
+  if (sendingOrder) return;
+  const items=cartLines().map(({item,quantity})=>({id:item.id,price:item.price,quantity}));
+  if (!items.length) return;
+  sendingOrder=true;
+  button.disabled=true;
+  $('cart-status').textContent='Проверяем цены и отправляем заказ…';
+  try {
+    const {number}=await api('cart-order',{id:newOrderAttempt(items),items});
+    if (!/^[0-9A-F]{8}$/.test(number)) throw new Error('Не удалось подтвердить отправку заказа.');
+    for (const {id,quantity} of items) {
+      const left=(cart[id] || 0)-quantity;
+      if (left>0) cart[id]=left;
+      else delete cart[id];
+    }
+    syncCart();
+    try { sessionStorage.removeItem('autooil-email-order'); } catch {}
+    if ($('dialog').open && $('dialog').dataset.view==='cart') {
+      modal('Заказ отправлен',`<div class="stack"><p>Номер заказа <strong>№${escape(number)}</strong>. Назовите его при обращении, чтобы согласовать доставку и оплату.</p><a class="button gold" href="#store-contacts" data-close-dialog>Связаться с магазином</a></div>`,'order-sent');
+    } else notify('Заказ №'+number+' отправлен');
+  } catch (error) {
+    if (error.status===409) {
+      try {
+        await loadCatalog(true);
+        if (button.isConnected && $('dialog').open) openCart('[data-action="send-order"]',error.message);
+      } catch {}
+    }
+    if (button.isConnected) $('cart-status').textContent=error.message;
+  } finally {
+    button.disabled=false;
+    sendingOrder=false;
+  }
 }
 
 function whatsappUrl(message) {
@@ -462,6 +517,7 @@ async function adminMutation(path,data,button,refresh=true) {
 }
 
 document.addEventListener('click',event=>{
+  if (event.target.closest('[data-close-dialog]')) $('dialog').close();
   const button = event.target.closest('button');
   if (!button) return;
   const d = button.dataset;
@@ -482,9 +538,10 @@ document.addEventListener('click',event=>{
   if (d.add && quantity(Number(d.add),1)) notify('Добавлено в корзину');
   if (d.plus && quantity(Number(d.plus),1)) openCart(`[data-plus="${d.plus}"]:not(:disabled)`);
   if (d.minus && quantity(Number(d.minus),-1)) openCart(`[data-minus="${d.minus}"]`);
-  if (d.remove && quantity(Number(d.remove),null)) openCart('[data-action="check-cart"]');
+  if (d.remove && quantity(Number(d.remove),null)) openCart('.cart-actions .button');
   if (d.action==='cart') openCart();
   if (d.action==='check-cart') void prepareCart(button);
+  if (d.action==='send-order') void sendOrder(button);
   if (d.action==='fix-cart') {
     for (const {item,quantity:count} of cartLines()) {
       if (count<=item.stock) continue;
@@ -492,7 +549,7 @@ document.addEventListener('click',event=>{
       else delete cart[item.id];
     }
     syncCart();
-    openCart('[data-action="check-cart"]','Количество обновлено с учётом остатков.');
+    openCart('.cart-actions .button','Количество обновлено с учётом остатков.');
   }
   if (d.action==='copy-cart') {
     navigator.clipboard.writeText(cartOrderText(cartLines())).then(

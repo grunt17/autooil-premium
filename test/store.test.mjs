@@ -193,3 +193,42 @@ test('catalog serves concurrent reads with and without a warm cache', async t =>
   t.diagnostic('Cache bypass ' + JSON.stringify(await sample('/api/catalog?fresh=1')));
   assert.equal(reads-startReads,requests*2);
 });
+
+test('cart email uses server prices, fixed recipient and retry identifier', async t => {
+  const runtime={...env,ORDER_MAIL_API_KEY:'test-key',ORDER_MAIL_FROM:'AutoOil <orders@shop.test>'};
+  const {products,orderEmailEnabled}=await (await call('/api/catalog?fresh=1',{},runtime)).json();
+  assert.equal(orderEmailEnabled,true);
+  const [product]=products;
+  const id='16bbe726-7c22-4731-ac03-7ba3e1f3c133';
+  const path='/api/cart-order';
+  const order={id,to:'redirect@shop.test',items:[{
+    id:product.id,quantity:2,price:product.price,item:{name:'UNTRUSTED NAME'},
+  }]};
+  const sent=[];
+  t.mock.method(globalThis,'fetch',async (url,config)=>{
+    sent.push({url,headers:config.headers,body:JSON.parse(config.body)});
+    return Response.json({id:'email-test'});
+  });
+  assert.equal((await post(path,order)).status,503);
+  assert.equal((await post(path,order,{Origin:'https://elsewhere.test'},runtime)).status,403);
+  assert.equal((await post(path,{...order,items:[{...order.items[0],price:1}]},{},runtime)).status,409);
+  assert.equal(sent.length,0);
+  for (let i=0;i<2;i++) {
+    const response=await post(path,order,{},runtime);
+    assert.equal(response.status,201);
+    assert.deepEqual(await response.json(),{number:'16BBE726'});
+  }
+  assert.equal(sent[0].url,'https://api.resend.com/emails');
+  assert.deepEqual(sent[0].body.to,['ronnikarl5@gmail.com']);
+  assert.ok(sent[0].body.text.includes(product.name));
+  assert.ok(sent[0].body.text.includes('2 шт.'));
+  assert.ok(!sent[0].body.text.includes('UNTRUSTED NAME'));
+  assert.equal(sent[0].headers['Idempotency-Key'],'autooil-order/'+id);
+  assert.deepEqual(sent[0],sent[1]);
+
+  t.mock.restoreAll();
+  t.mock.method(globalThis,'fetch',async ()=>Response.json({error:'fake refusal'},{status:429}));
+  assert.equal((await post(path,order,{},runtime)).status,502);
+  sqlite.prepare('UPDATE order_mail_limit SET hits=30').run();
+  assert.equal((await post(path,order,{},runtime)).status,429);
+});

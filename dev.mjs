@@ -17,6 +17,9 @@ if (!db.prepare("SELECT name FROM sqlite_master WHERE name='store_settings'").ge
 if (!db.prepare("SELECT name FROM sqlite_master WHERE name='admin_credential'").get()) {
   db.exec(await readFile('drizzle/0004_admin_login.sql','utf8'));
 }
+if (!db.prepare("SELECT name FROM sqlite_master WHERE name='order_mail_limit'").get()) {
+  db.exec(await readFile('drizzle/0005_order_mail_limit.sql','utf8'));
+}
 const mediaPath = '.dev-media';
 await mkdir(mediaPath,{recursive:true});
 const BUCKET = {
