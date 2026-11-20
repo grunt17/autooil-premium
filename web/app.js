@@ -668,56 +668,6 @@ $('query').addEventListener('input',renderProducts);
 selectors.forEach(id=>$(id).addEventListener('change',renderProducts));
 $('all-products').addEventListener('click',()=>{clearFilters();showAll=true;renderProducts();});
 $('reset').addEventListener('click',()=>{clearFilters();renderProducts();});
-function playHeroIntro() {
-  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
-  const video=$('hero-motion');
-  const fallback=$('hero-motion-fallback');
-  let pending;
-
-  function hideFallback() {
-    fallback.hidden=true;
-    fallback.removeAttribute('src');
-  }
-
-  function startFallback() {
-    clearTimeout(pending);
-    if (reducedMotion.matches || fallback.hasAttribute('src')) return;
-    fallback.src=fallback.dataset.src;
-    fallback.hidden=false;
-  }
-
-  function startVideo() {
-    if (reducedMotion.matches || document.hidden) return;
-    if (!video.hasAttribute('src')) video.src=video.dataset.src;
-    clearTimeout(pending);
-    pending=setTimeout(startFallback,1400);
-    void video.play().catch(startFallback);
-  }
-
-  video.addEventListener('playing',()=>{
-    if (reducedMotion.matches) { video.pause(); return; }
-    clearTimeout(pending);
-    hideFallback();
-  });
-  video.addEventListener('error',startFallback);
-  fallback.addEventListener('error',hideFallback);
-
-  reducedMotion.addEventListener('change',event=>{
-    if (!event.matches) { startVideo(); return; }
-    clearTimeout(pending);
-    video.pause();
-    video.removeAttribute('src');
-    video.load();
-    hideFallback();
-  });
-  document.addEventListener('visibilitychange',()=>{
-    if (!document.hidden && video.paused && fallback.hidden) startVideo();
-  });
-
-  video.muted=true;
-  startVideo();
-}
-
 syncCart(false);
 if (location.pathname.replace(/\/$/,'')==='/admin') {
   document.title='Управление магазином — AutoOil Premium';
@@ -730,7 +680,6 @@ if (location.pathname.replace(/\/$/,'')==='/admin') {
     else $('admin').innerHTML=`<p class="empty">${escape(error.message)} <a class="plain" href="/admin">Повторить</a></p>`;
   });
 } else {
-  playHeroIntro();
   loadCatalog().catch(error=>{
     $('products').innerHTML=`<p class="empty">${escape(error.message)} <button class="plain" id="retry">Повторить</button></p>`;
     $('retry').addEventListener('click',()=>location.reload());
