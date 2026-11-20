@@ -427,6 +427,27 @@ async function api(request, env, path, context) {
   return fail('Страница не найдена.',404);
 }
 
+function videoResponse(request,content,headers,etag) {
+  const size=content.length*3/4-(content.endsWith('==') ? 2 : content.endsWith('=') ? 1 : 0);
+  headers['Accept-Ranges']='bytes';
+  headers['Content-Length']=String(size);
+  if (request.method==='HEAD') return new Response(null,{headers});
+  const bytes=Uint8Array.from(atob(content),char=>char.charCodeAt(0));
+  const conditional=request.headers.get('If-Range');
+  const range=!conditional || conditional===etag ? /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('Range') || '') : null;
+  if (!range || (!range[1] && !range[2])) return new Response(bytes,{headers});
+  const start=range[1] ? Number(range[1]) : Math.max(0,size-Number(range[2]));
+  const end=range[1] && range[2] ? Math.min(size-1,Number(range[2])) : size-1;
+  if (start>end || start>=size) {
+    headers['Content-Range']='bytes */'+size;
+    headers['Content-Length']='0';
+    return new Response(null,{status:416,headers});
+  }
+  headers['Content-Range']=`bytes ${start}-${end}/${size}`;
+  headers['Content-Length']=String(end-start+1);
+  return new Response(bytes.subarray(start,end+1),{status:206,headers});
+}
+
 export default {
   async fetch(request,env,context) {
     const path = new URL(request.url).pathname;
@@ -468,11 +489,12 @@ export default {
     const headers = {'Content-Type':type,'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin',
       'Content-Security-Policy':isAdminPage ? contentPolicy+"; frame-ancestors 'none'" : contentPolicy,
       'Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=()',
-      'Cache-Control':type.startsWith('image/') ? 'public, max-age=3600' : 'no-cache',
+      'Cache-Control':(type.startsWith('image/') || type==='video/mp4') ? 'public, max-age=3600' : 'no-cache',
       ...(isAdminPage ? {...privateRoutes,'X-Frame-Options':'DENY'} : {ETag:etag})};
     if (!isAdminPage && request.headers.get('If-None-Match')?.split(',').some(tag=>['*',etag].includes(tag.trim().replace(/^W\//,'')))) {
       return new Response(null,{status:304,headers});
     }
+    if (type==='video/mp4') return videoResponse(request,content,headers,etag);
     return new Response(request.method==='HEAD'?null:Uint8Array.from(atob(content),c=>c.charCodeAt(0)),{headers});
   },
 };

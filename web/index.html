@@ -47,7 +47,7 @@
   </header>
   <main id="storefront">
     <section class="hero">
-      <canvas id="hero-light" class="hero-light" aria-hidden="true" hidden></canvas>
+      <video id="hero-motion" class="hero-motion" data-src="/assets/hero-motion.mp4" muted playsinline preload="none" aria-hidden="true" hidden></video>
       <div class="wrap hero-inner">
         <div class="hero-copy">
           <div class="eyebrow"><span></span> МОТОРНЫЕ И ТРАНСМИССИОННЫЕ МАСЛА</div>
@@ -58,6 +58,7 @@
             <a class="button hero-secondary" href="#catalog">Смотреть каталог</a>
           </div>
         </div>
+        <button class="hero-motion-control" id="hero-motion-control" type="button" hidden>Пауза</button>
       </div>
       <div class="hero-benefits"><div class="wrap benefits-grid">
         <a href="#contacts"><svg><use href="#shield"/></svg><span><strong>Подбор по допуску</strong><small>С учётом требований к вашему авто</small></span></a>
