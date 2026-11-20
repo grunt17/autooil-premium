@@ -42,22 +42,28 @@ export async function adminAccess(request,env) {
   if (token && await bind(env.DB,`SELECT 1 FROM admin_session s JOIN admin_credential c
       ON c.id=1 AND s.credential_version=c.version WHERE s.token_hash=? AND s.expires_at>?`,await hash(token),Date.now()).first()) return 'password';
 
+  if (request.headers.has('Origin') || request.headers.has('Referer') ||
+      request.headers.has('Sec-Fetch-Site') || request.headers.has('Cookie')) return null;
   const bearer=request.headers.get('Authorization') || '';
   if (env.STORE_ADMIN_KEY && bearer.startsWith('Bearer ') && bearer.length<=512 &&
       equal(await hash(env.STORE_ADMIN_KEY),await hash(bearer.slice(7)))) return 'service';
   return null;
 }
 
-async function chargeAttempt(request,db) {
-  const ip=request.headers.get('CF-Connecting-IP') || 'unknown';
-  const slot=parseInt((await hash(ip)).slice(0,2),16);
-  const window=Math.floor(Date.now()/300000);
+function chargeSlot(db,slot,window,maxHits) {
   return bind(db,`INSERT INTO admin_login_attempt (slot,window,hits) VALUES (?,?,1)
     ON CONFLICT(slot) DO UPDATE SET
       hits=CASE WHEN admin_login_attempt.window=excluded.window THEN admin_login_attempt.hits+1 ELSE 1 END,
       window=excluded.window
-    WHERE admin_login_attempt.window<>excluded.window OR admin_login_attempt.hits<10
-    RETURNING hits`,slot,window).first();
+    WHERE admin_login_attempt.window<>excluded.window OR admin_login_attempt.hits<?
+    RETURNING hits`,slot,window,maxHits).first();
+}
+
+async function chargeAttempt(request,db) {
+  const ip=request.headers.get('CF-Connecting-IP') || 'unknown';
+  const slot=parseInt((await hash(ip)).slice(0,3),16);
+  const window=Math.floor(Date.now()/300000);
+  return await chargeSlot(db,slot,window,10) && await chargeSlot(db,-1,window,120);
 }
 
 export async function loginAdmin(request,env,data) {

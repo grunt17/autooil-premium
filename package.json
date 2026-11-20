@@ -1,1 +1,1 @@
-{"name":"autooil-premium","type":"module","private":true,"scripts":{"build":"node build.mjs","dev":"node dev.mjs"}}
+{"name":"autooil-premium","type":"module","private":true,"scripts":{"build":"node build.mjs","dev":"node dev.mjs","test":"node build.mjs && node --test"}}

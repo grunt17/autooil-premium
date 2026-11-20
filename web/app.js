@@ -38,10 +38,10 @@ const cartLines = () => Object.entries(cart).flatMap(([id,quantity])=>{
 });
 const subtotal = () => cartLines().reduce((sum,{item,quantity})=>sum+item.price*quantity,0);
 
-async function api(path,data) {
+async function api(path,data,options) {
   const headers = {'Accept':'application/json'};
   if (data) headers['Content-Type'] = 'application/json';
-  const response = await fetch('/api/'+path,{headers,method:data?'POST':'GET',body:data?JSON.stringify(data):undefined});
+  const response = await fetch('/api/'+path,{...options,headers,method:data?'POST':'GET',body:data?JSON.stringify(data):undefined});
   const result = await response.json().catch(()=>null);
   if (!response.ok || !result) {
     const error = new Error(result?.error || 'Сервис временно недоступен. Повторите попытку.');
@@ -112,8 +112,8 @@ function renderFilters() {
     ${index<10?`<img src="/assets/brand-${index}.webp" alt="" loading="lazy">`:escape(b)}</button>`).join('');
 }
 
-async function loadCatalog() {
-  catalog = await api('catalog');
+async function loadCatalog(fresh=false) {
+  catalog = fresh ? await api('catalog?fresh=1',undefined,{cache:'no-store'}) : await api('catalog');
   if (catalog.menu) $('nav').innerHTML=catalog.menu.map(item=>`<a href="${escape(item.href)}">${escape(item.label)}</a>`).join('');
   if (!loaded) renderFilters();
   loaded = true;
@@ -228,7 +228,7 @@ async function prepareCart(button) {
   button.disabled=true;
   $('cart-status').textContent='Проверяем цены и остатки…';
   try {
-    await loadCatalog();
+    await loadCatalog(true);
     if (!button.isConnected || !$('dialog').open) return;
     const items=cartLines();
     const current=items.map(({item,quantity})=>[item.id,item.price,quantity]);
@@ -263,7 +263,7 @@ function itemList(order) {
 function adminLogin() {
   $('admin').innerHTML=`<div class="section-head"><div><h2>Вход в админку</h2><p>AutoOil Premium</p></div><a class="plain" href="/">В магазин ${icon('arrow')}</a></div>
     <div class="record admin-signin">
-      <form class="stack" id="admin-login">
+      <form class="stack" id="admin-login" method="post" action="/api/admin/login">
         <label>Логин<input name="username" required maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
         <label>Пароль<input type="password" name="password" required maxlength="128" autocomplete="current-password"></label>
         <button type="submit" class="button gold">Войти</button>
@@ -275,7 +275,7 @@ function adminLogin() {
 }
 
 function credentialEditor() {
-  return `<form id="admin-credential" class="stack record admin-signin">
+  return `<form id="admin-credential" method="post" action="/api/admin/credential" class="stack record admin-signin">
     <h3>Логин и пароль</h3>
     <label>Логин<input name="username" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false" value="${escape(adminData.adminUsername || '')}"></label>
     <label>Новый пароль<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label>
@@ -389,7 +389,7 @@ function editListing(item) {
     </fieldset>
     <label>Название<input name="name" required maxlength="100" value="${escape(p.name)}"></label>
     <div class="form-grid"><label>Бренд<input name="brand" required maxlength="45" value="${escape(p.brand)}"></label>
-    <label>Категория<select name="category">${catalog.categories.map(c=>opt(c.id,c.name)).join('')}</select></label></div>
+    <label>Категория<select name="category">${adminData.storefront.categories.map(c=>opt(c.id,c.name)).join('')}</select></label></div>
     <div class="form-grid"><label>Вязкость / тип<input name="viscosity" required maxlength="25" value="${escape(p.viscosity)}"></label>
     <label>Объём, л<input name="volume" required type="number" step="any" min="0.01" max="1000" value="${p.volume}"></label></div>
     <label>Спецификация<input name="spec" required maxlength="125" value="${escape(p.spec)}"></label>
@@ -664,7 +664,6 @@ if (location.pathname.replace(/\/$/,'')==='/admin') {
   $('admin').hidden=false;
   $('top').hidden=true;
   $('admin').innerHTML='<p class="empty">Проверяем доступ…</p>';
-  loadCatalog().catch(()=>{});
   loadAdmin().catch(error=>{
     if (error.status===401) adminLogin();
     else $('admin').innerHTML=`<p class="empty">${escape(error.message)} <a class="plain" href="/admin">Повторить</a></p>`;

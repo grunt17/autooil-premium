@@ -8,7 +8,7 @@ const defaultMenu = [
   {label:'Доставка и оплата',href:'#delivery'},
   {label:'Документы',href:'/legal/seller'},
 ];
-const photoName = /^[a-f0-9-]{36}\.webp$/;
+const photoName = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/;
 const categoryCards = categories.map((category,index)=>({...category,card:index<6,art:index<6?index:null}));
 const defaultStorefront = {menu:defaultMenu,categories:categoryCards};
 const productMap = new Map(products.map(product => [product.id,product]));
@@ -206,7 +206,83 @@ async function updateOrder(db, id, status) {
   return json({ok:true});
 }
 
-async function api(request, env, path) {
+const postLimits = new Map([
+  ['/api/admin/login',4096], ['/api/admin/logout',1024], ['/api/admin/credential',4096],
+  ['/api/admin/product',440000], ['/api/admin/storefront',16384],
+  ['/api/admin/order',4096], ['/api/admin/request',4096],
+  ['/api/orders',16384], ['/api/requests',8192],
+]);
+const catalogPath = '/api/catalog';
+const publicCatalogCache = 'public, max-age=20';
+const privateRoutes = {'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'};
+const contentPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'";
+
+function sameOrigin(request) {
+  const origin = new URL(request.url).origin;
+  const supplied = request.headers.get('Origin');
+  if (supplied !== null) return supplied === origin;
+  try { return new URL(request.headers.get('Referer')).origin === origin; }
+  catch { return false; }
+}
+
+async function readJson(request, limit) {
+  const contentType = request.headers.get('Content-Type')?.split(';',1)[0].trim().toLowerCase();
+  if (contentType !== 'application/json') return {error:fail('Отправьте данные в формате JSON.',415)};
+  if (Number(request.headers.get('Content-Length')) > limit) return {error:fail('Слишком большой запрос.',413)};
+  if (!request.body) return {error:fail('Некорректный запрос.')};
+
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder('utf-8',{fatal:true});
+  let size = 0;
+  let text = '';
+  try {
+    for (;;) {
+      const {value,done} = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel().catch(()=>{});
+        return {error:fail('Слишком большой запрос.',413)};
+      }
+      text += decoder.decode(value,{stream:true});
+    }
+    const data = JSON.parse(text + decoder.decode());
+    if (data && typeof data === 'object' && !Array.isArray(data)) return {data};
+  } catch {
+    await reader.cancel().catch(()=>{});
+  } finally {
+    reader.releaseLock();
+  }
+  return {error:fail('Некорректный запрос.')};
+}
+
+function catalogCacheKey(request) {
+  return new Request(new URL(catalogPath,request.url));
+}
+
+async function publicCatalog(request,db,context) {
+  const fresh = new URL(request.url).searchParams.get('fresh') === '1';
+  const cache = fresh ? null : globalThis.caches?.default;
+  const key = cache ? catalogCacheKey(request) : null;
+  const cached = cache && await cache.match(key).catch(()=>null);
+  if (cached) {
+    const result = new Response(cached.body,cached);
+    result.headers.set('Server-Timing','catalog-cache;desc="hit"');
+    return result;
+  }
+
+  const [items,storefront] = await Promise.all([catalog(db),getStorefront(db)]);
+  const response = Response.json({products:items,...storefront,brands:[...new Set([...brands,...items.map(p=>p.brand)])],shipping},{
+    headers:{
+      'Cache-Control':fresh ? 'no-store' : publicCatalogCache,
+      'Server-Timing':fresh ? 'catalog-cache;desc="bypass"' : 'catalog-cache;desc="miss"',
+    },
+  });
+  if (cache && context) context.waitUntil(cache.put(key,response.clone()).catch(()=>{}));
+  return response;
+}
+
+async function api(request, env, path, context) {
   const db = env.DB;
   const method = request.method;
   // The hosted preview has no verified Russian data region. Only the local QA
@@ -218,23 +294,23 @@ async function api(request, env, path) {
   const isAdmin=path.startsWith('/api/admin/');
   const isLogin=method==='POST' && path==='/api/admin/login';
   const isLogout=method==='POST' && path==='/api/admin/logout';
-  const origin=request.headers.get('Origin');
-  if (isAdmin && method==='POST' && origin && origin!==new URL(request.url).origin) {
-    return fail('Откройте админку на сайте магазина.',403);
-  }
   const access=isAdmin && !isLogin && !isLogout ? await adminAccess(request,env) : null;
+  if (method==='POST') {
+    // The service key is only valid for explicit non-browser requests.
+    if (!sameOrigin(request) && access!=='service') return fail('Откройте страницу на сайте магазина.',403);
+  }
   if (isAdmin && !isLogin && !isLogout && !access) return fail('Войдите в админку.',401);
-  if (isLogout) return logoutAdmin(request,env);
-  const data = method === 'POST' ? await request.json().catch(()=>null) : null;
-  if (method==='POST' && (!data || typeof data!=='object' || Array.isArray(data))) return fail('Некорректный запрос.');
+  const limit=postLimits.get(path);
+  if (method==='POST' && !limit) return fail('Страница не найдена.',404);
+  const parsed=method==='POST' ? await readJson(request,limit) : {};
+  if (parsed.error) return parsed.error;
+  const {data}=parsed;
   if (isLogin) return loginAdmin(request,env,data);
+  if (isLogout) return logoutAdmin(request,env);
   if (method==='POST' && path==='/api/admin/credential') {
     return access==='owner' ? saveAdminCredential(env,data) : fail('Для смены пароля войдите через аккаунт владельца в ChatGPT.',403);
   }
-  if (method==='GET' && path==='/api/catalog') {
-    const [items,storefront] = await Promise.all([catalog(db),getStorefront(db)]);
-    return json({products:items,...storefront,brands:[...new Set([...brands,...items.map(p=>p.brand)])],shipping});
-  }
+  if (method==='GET' && path===catalogPath) return publicCatalog(request,db,context);
   if (path==='/api/orders') {
     if (!account) return fail('Войдите в аккаунт, чтобы оформлять и просматривать заказы.',401);
     if (method==='POST') return checkout(db,account,data);
@@ -274,29 +350,51 @@ async function api(request, env, path) {
 }
 
 export default {
-  async fetch(request,env) {
+  async fetch(request,env,context) {
     const path = new URL(request.url).pathname;
+    const isAdminApi = path.startsWith('/api/admin/');
     if (path.startsWith('/api/')) {
-      try { return await api(request,env,path); }
-      catch (error) {
-        console.error('Store API failure',path,error.message);
-        return fail('Сервис временно недоступен. Повторите попытку.',503);
+      let response;
+      try {
+        response = await api(request,env,path,context);
+        if (response.ok && request.method==='POST' && (path==='/api/admin/product' || path==='/api/admin/storefront')) {
+          await globalThis.caches?.default?.delete(catalogCacheKey(request)).catch(()=>{});
+        }
+      } catch (error) {
+        console.error('Store API failure',path,error.name);
+        response = fail('Сервис временно недоступен. Повторите попытку.',503);
+      }
+      response.headers.set('X-Content-Type-Options','nosniff');
+      if (isAdminApi) response.headers.set('X-Robots-Tag',privateRoutes['X-Robots-Tag']);
+      return response;
+    }
+    if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
+    if (path.startsWith('/media/')) {
+      const key=path.slice('/media/'.length);
+      if (!photoName.test(key)) return new Response(null,{status:404});
+      try {
+        const photo=await env.BUCKET.get(key);
+        if (!photo) return new Response(null,{status:404});
+        return new Response(request.method==='HEAD'?null:photo.body,{headers:{
+          'Content-Type':'image/webp','Cache-Control':'public, max-age=300','X-Content-Type-Options':'nosniff',
+        }});
+      } catch (error) {
+        console.error('Store media failure',error.name);
+        return new Response(null,{status:503,headers:{'Cache-Control':'no-store'}});
       }
     }
-    if (path.startsWith('/media/') && ['GET','HEAD'].includes(request.method)) {
-      const key=path.slice('/media/'.length);
-      const photo=photoName.test(key) && await env.BUCKET.get(key);
-      if (!photo) return new Response(null,{status:404});
-      return new Response(request.method==='HEAD'?null:photo.body,{headers:{
-        'Content-Type':'image/webp','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff',
-      }});
-    }
-    const asset = assets[path==='/admin' || path==='/admin/' ? '/' : path];
+    const isAdminPage = path==='/admin' || path==='/admin/';
+    const asset = assets[isAdminPage ? '/' : path];
     if (!asset) return new Response('Страница не найдена',{status:404});
-    const [type,content] = asset;
+    const [type,content,etag] = asset;
     const headers = {'Content-Type':type,'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin',
-      'Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'",
-      'Cache-Control':!type.startsWith('image/')?'no-cache':'public, max-age=300'};
+      'Content-Security-Policy':isAdminPage ? contentPolicy+"; frame-ancestors 'none'" : contentPolicy,
+      'Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=()',
+      'Cache-Control':type.startsWith('image/') ? 'public, max-age=3600' : 'no-cache',
+      ...(isAdminPage ? {...privateRoutes,'X-Frame-Options':'DENY'} : {ETag:etag})};
+    if (!isAdminPage && request.headers.get('If-None-Match')?.split(',').some(tag=>['*',etag].includes(tag.trim().replace(/^W\//,'')))) {
+      return new Response(null,{status:304,headers});
+    }
     return new Response(request.method==='HEAD'?null:Uint8Array.from(atob(content),c=>c.charCodeAt(0)),{headers});
   },
 };
