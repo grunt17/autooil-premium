@@ -37,7 +37,7 @@
       <nav id="nav" aria-label="Главное меню">
         <a href="#catalog">Каталог</a><a href="#brands">Бренды</a><a href="#delivery">Доставка и оплата</a><a href="/legal/seller">Документы</a>
       </nav>
-      <form class="search" id="search" role="search"><input type="search" id="query" aria-label="Поиск по каталогу" placeholder="Поиск по товарам…"><button aria-label="Искать"><svg><use href="#search-icon"/></svg></button></form>
+      <form class="search" id="search" role="search"><input type="search" id="query" aria-label="Поиск по каталогу" placeholder="Бренд, вязкость или допуск"><button aria-label="Искать"><svg><use href="#search-icon"/></svg></button></form>
       <div class="header-actions">
         <a class="icon-button" href="/admin" target="_top" aria-label="Учётная запись" title="Учётная запись"><svg><use href="#person"/></svg></a>
         <button class="icon-button basket" id="basket" aria-label="Корзина"><svg><use href="#cart"/></svg><span id="cart-count">0</span></button>
@@ -50,27 +50,30 @@
       <canvas id="hero-light" class="hero-light" aria-hidden="true" hidden></canvas>
       <div class="wrap hero-inner">
         <div class="hero-copy">
-          <div class="eyebrow"><span></span> МАСЛА И ТЕХНИЧЕСКИЕ ЖИДКОСТИ</div>
-          <h1>Надёжная защита<br> <em>вашего двигателя</em></h1>
-          <p>Моторные и трансмиссионные масла ведущих брендов. Сравните допуски, вязкость и объёмы.</p>
-          <a class="button gold" href="#catalog">Перейти в каталог <svg><use href="#arrow"/></svg></a>
+          <div class="eyebrow"><span></span> МОТОРНЫЕ И ТРАНСМИССИОННЫЕ МАСЛА</div>
+          <h1>Масло под ваш<br><em>двигатель и коробку</em></h1>
+          <p>Знаете вязкость — найдите масло в каталоге. Сомневаетесь в допуске — поможем подобрать по автомобилю.</p>
+          <div class="hero-actions">
+            <a class="button gold" href="#contacts">Подобрать масло <svg><use href="#arrow"/></svg></a>
+            <a class="button hero-secondary" href="#catalog">Смотреть каталог</a>
+          </div>
         </div>
       </div>
       <div class="hero-benefits"><div class="wrap benefits-grid">
-        <div><svg><use href="#shield"/></svg><span><strong>Подбор по допускам</strong><small>По требованиям производителя</small></span></div>
-        <div><svg><use href="#truck"/></svg><span><strong>Доставка и самовывоз</strong><small>Уточните условия заказа</small></span></div>
-        <div><svg><use href="#headset"/></svg><span><strong>Помощь с выбором</strong><small>По инструкции автомобиля</small></span></div>
-        <div><svg><use href="#tag"/></svg><span><strong>Способы оплаты</strong><small>Уточните при заказе</small></span></div>
+        <a href="#contacts"><svg><use href="#shield"/></svg><span><strong>Подбор по допуску</strong><small>С учётом требований к вашему авто</small></span></a>
+        <a href="#catalog"><svg><use href="#tag"/></svg><span><strong>Вязкость и объём</strong><small>Сравните параметры в каталоге</small></span></a>
+        <a href="#delivery"><svg><use href="#truck"/></svg><span><strong>Получение заказа</strong><small>Доставка или самовывоз</small></span></a>
       </div></div>
     </section>
     <section class="category-section">
       <div class="wrap">
-        <div class="section-head"><div><h2>Популярные категории</h2><p>Выберите нужный тип масла или технической жидкости</p></div></div>
+        <div class="section-head"><div><h2>Категории</h2><p>Масла и технические жидкости по назначению</p></div></div>
         <div class="category-grid" id="categories"></div>
       </div>
     </section>
     <section class="wrap catalog-section" id="catalog">
       <div class="section-head"><div><h2>Каталог автомасел</h2><p>Фильтруйте по бренду, вязкости и типу жидкости</p></div><button class="plain" id="all-products">Все товары <svg><use href="#arrow"/></svg></button></div>
+      <div class="quick-filters" id="quick-filters" role="group" aria-label="Быстрый фильтр по вязкости" hidden></div>
       <div class="filter-bar">
         <label><span>Категория</span><select id="category-filter"><option value="">Все категории</option></select></label>
         <label><span>Бренд</span><select id="brand-filter"><option value="">Все бренды</option></select></label>
@@ -82,36 +85,37 @@
     </section>
     <section class="brands-section" id="brands">
       <div class="wrap">
-        <div class="section-head"><div><h2>Популярные бренды</h2><p>Нажмите на бренд, чтобы увидеть его товары</p></div></div>
+        <div class="section-head"><div><h2>Бренды</h2><p>Выберите производителя и посмотрите его товары в каталоге</p></div></div>
         <div class="brand-grid" id="brand-grid"></div>
       </div>
     </section>
     <section class="consult" id="contacts">
       <div class="wrap consult-grid">
-        <div>
-          <h2>Как <em>подобрать масло</em></h2>
-          <p>Сверьте вязкость, спецификацию и допуск с руководством автомобиля.</p>
-          <a class="button gold" href="#catalog">Сравнить товары <svg><use href="#arrow"/></svg></a>
+        <div class="consult-copy">
+          <h2>Подберём масло<br><em>по автомобилю</em></h2>
+          <p>Укажите автомобиль — подскажем подходящий допуск и предложим варианты из каталога.</p>
+          <a class="text-link" href="#catalog">Смотреть каталог <svg><use href="#arrow"/></svg></a>
         </div>
         <form id="consult-form" class="consult-form" method="dialog" aria-describedby="consult-note">
-          <h3>Заявка на подбор масла</h3>
-          <p id="consult-note">Укажите данные автомобиля. В WhatsApp откроется готовое сообщение, которое можно отправить магазину.</p>
+          <h3>Расскажите о вашем авто</h3>
+          <label>Марка и модель<input name="vehicle" placeholder="Например, Kia Rio" maxlength="100" required></label>
           <div class="form-grid">
-            <label>Марка и модель авто<input name="vehicle" placeholder="Например, Kia Rio" maxlength="100" required></label>
-            <label>Что нужно подобрать?<select name="category" id="consult-category" required><option value="">Выберите категорию</option></select></label>
+            <label>Год выпуска<input name="year" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="2020"></label>
+            <label>Двигатель<input name="engine" maxlength="65" placeholder="Например, 1.6 бензин"></label>
           </div>
-          <label>Год и двигатель<textarea name="details" rows="2" maxlength="250" placeholder="Например, 2020 год, 1.6 л"></textarea></label>
+          <label>Что нужно подобрать?<select name="category" id="consult-category" required><option value="">Выберите категорию</option></select></label>
           <button class="button gold" type="submit">Отправить заявку <svg><use href="#arrow"/></svg></button>
+          <p id="consult-note">Откроется готовое сообщение. Отправьте его в WhatsApp, чтобы магазин получил заявку.</p>
           <p class="form-status" role="status" hidden></p>
         </form>
       </div>
     </section>
     <section class="wrap delivery" id="delivery">
-      <div class="section-head"><div><h2>Доставка и оплата</h2><p>Уточните условия получения и оплаты у менеджера.</p></div></div>
+      <div class="section-head"><div><h2>Получение и оплата</h2><p>Магазин подтверждает условия перед покупкой</p></div><a class="plain" href="/legal/offer">Как заказать <svg><use href="#arrow"/></svg></a></div>
       <div class="delivery-grid">
-        <div><svg><use href="#truck"/></svg><h3>Доставка</h3><p>Сообщите город или район, чтобы уточнить сроки и стоимость.</p></div>
-        <div><svg><use href="#person"/></svg><h3>Самовывоз</h3><p>Уточните адрес и время выдачи при оформлении заказа.</p></div>
-        <div><svg><use href="#tag"/></svg><h3>Оплата</h3><p>Подтвердите итоговую сумму и способ оплаты перед покупкой.</p></div>
+        <div><svg><use href="#truck"/></svg><h3>Доставка</h3><p>Сообщите город или район. Магазин подскажет, как получить заказ, назовёт срок и стоимость.</p></div>
+        <div><svg><use href="#person"/></svg><h3>Самовывоз</h3><p>Согласуйте адрес и время выдачи с магазином.</p></div>
+        <div><svg><use href="#tag"/></svg><h3>Оплата и возврат</h3><p>Способ оплаты согласуется при заказе.</p><a class="text-link" href="/legal/returns">Условия возврата <svg><use href="#arrow"/></svg></a></div>
       </div>
     </section>
   </main>

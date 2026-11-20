@@ -15,6 +15,7 @@ let adminTab = 'products';
 let photoDraft;
 let adminData;
 const selectors = ['category-filter','brand-filter','viscosity-filter','sort'];
+const quickViscosities = ['5W-30','5W-40','ATF','75W-90','CVT'];
 
 function readLocal(key,fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
@@ -52,16 +53,23 @@ async function api(path,data,options) {
 }
 
 const opt = (value,label=value) => `<option value="${escape(value)}">${escape(label)}</option>`;
-const picture = item => item.image ? `<img src="${escape(item.image)}" alt="" loading="lazy" width="120" height="145">` : icon('drop');
+const picture = item => item.image
+  ? `<img src="${escape(item.image)}" alt="" loading="lazy" decoding="async" width="120" height="145">`
+  : `<span class="photo-placeholder">${icon('drop')}</span>`;
 const displayName = item => `${escape(item.name)} · ${escape(item.viscosity)}`;
 const addButton = (item,theme='dark') => `<button type="button" class="button ${theme}" data-add="${item.id}" ${item.stock?'':'disabled'}>${item.stock?'В корзину':'Нет в наличии'}</button>`;
 
 function card(item) {
-  return `<article class="product">${item.badge?`<span class="badge">${escape(item.badge)}</span>`:''}
+  return `<article class="product">
     <button class="product-media" data-product="${item.id}" aria-label="О товаре ${escape(item.name)}">${picture(item)}</button>
-    <button class="product-title" data-product="${item.id}">${displayName(item)}</button>
-    <p class="product-meta">${escape(item.spec)} · ${item.volume} л</p>
-    <p class="price">${money(item.price)}</p>${addButton(item)}</article>`;
+    <div class="product-copy">
+      <button class="product-title" data-product="${item.id}">${escape(item.name)}</button>
+      <p class="product-meta"><strong>${escape(item.viscosity)} · ${item.volume} л</strong><span>${escape(item.spec)}</span></p>
+    </div>
+    <div class="product-purchase">
+      <p class="price">${money(item.price)}</p>${addButton(item)}
+    </div>
+  </article>`;
 }
 
 function group(title,subtitle,items,action='') {
@@ -74,6 +82,9 @@ function renderProducts() {
   const query = $('query').value.trim().toLowerCase().replaceAll('ё','е');
   const active = Boolean(cat || brand || viscosity || sort || query || showAll);
   $('reset').hidden = !active;
+  $('quick-filters').querySelectorAll('[data-viscosity]').forEach(button=>{
+    button.setAttribute('aria-pressed',String(button.dataset.viscosity===viscosity));
+  });
   document.querySelectorAll('[data-brand]').forEach(btn=>{
     const selected = btn.dataset.brand===brand;
     btn.classList.toggle('selected',selected);
@@ -103,11 +114,15 @@ function renderFilters() {
   $('category-filter').insertAdjacentHTML('beforeend',opt('transmission','Трансмиссионные масла')+catalog.categories.map(c=>opt(c.id,c.name)).join(''));
   $('consult-category').insertAdjacentHTML('beforeend',catalog.categories.map(c=>opt(c.id,c.name)).join(''));
   $('brand-filter').insertAdjacentHTML('beforeend',catalog.brands.map(b=>opt(b)).join(''));
-  $('viscosity-filter').insertAdjacentHTML('beforeend',[...new Set(catalog.products.map(p=>p.viscosity))].sort().map(v=>opt(v)).join(''));
+  const viscosities = new Set(catalog.products.map(p=>p.viscosity));
+  $('viscosity-filter').insertAdjacentHTML('beforeend',[...viscosities].sort().map(v=>opt(v)).join(''));
+  const quick = quickViscosities.filter(value=>viscosities.has(value));
+  $('quick-filters').innerHTML = quick.map(value=>`<button class="filter-chip" type="button" data-viscosity="${value}" aria-pressed="false">${value}</button>`).join('');
+  $('quick-filters').hidden = !quick.length;
   const categoryIcons = {engine:'drop',atf:'gear',mtf:'shift',gear:'gear',brake:'brake',coolant:'temp',cvt:'gear'};
   $('categories').innerHTML = catalog.categories.filter(c=>c.card).map(c=>`<button class="category" data-category="${c.id}">
     ${c.art==null?`<span class="category-placeholder">${icon(categoryIcons[c.id])}</span>`:`<img src="/assets/category-${c.art}.webp?v=2" alt="" width="480" height="320">`}<span class="category-icon">${icon(categoryIcons[c.id])}</span>
-    <span class="category-label"><strong>${escape(c.name)}</strong><small>${escape(c.description)}</small></span></button>`).join('');
+    <span class="category-label"><strong>${escape(c.name)}</strong><small>${escape(c.description)}</small></span><span class="category-arrow">${icon('arrow')}</span></button>`).join('');
   $('brand-grid').innerHTML = catalog.brands.map((b,index)=>`<button class="brand" data-brand="${escape(b)}" aria-label="${escape(b)}" aria-pressed="false">
     ${index<10?`<img src="/assets/brand-${index}.webp" alt="" loading="lazy">`:escape(b)}</button>`).join('');
 }
@@ -178,14 +193,23 @@ const productInfo = [
 
 function details(item) {
   const info = item.compliance || {};
-  modal(item.name,`<div class="details"><div class="details-media">${picture(item)}</div><div>
-    <dl>${[['Бренд',item.brand],['Категория',category(item.category)?.name],['Вязкость / тип',item.viscosity],['Объём',item.volume+' л'],['Спецификация',item.spec],...productInfo.map(([key,label])=>[label,info[key]])].filter(([,value])=>value).map(([k,v])=>`<div><dt>${k}</dt><dd>${escape(v)}</dd></div>`).join('')}</dl>
-    ${info.registryUrl
-      ? `<p class="checkout-note"><a href="${escape(info.registryUrl)}" target="_blank" rel="noopener noreferrer">Документ о соответствии в реестре</a></p>`
-      : '<p class="checkout-note">Документ о соответствии можно запросить у магазина.</p>'}
-    <p class="checkout-note">Сверьте спецификацию с руководством автомобиля перед покупкой. Изображение иллюстративное.</p>
-    <p class="price">${money(item.price)}</p>${addButton(item,'gold')} <button data-action="cart" class="button outline">В корзину магазина ${icon('arrow')}</button>
-    </div></div>`);
+  const illustration = item.image && !item.customPhoto ? ' Изображение иллюстративное.' : '';
+  const specifications = [['Бренд',item.brand],['Категория',category(item.category)?.name],['Вязкость / тип',item.viscosity],['Объём',item.volume+' л'],['Спецификация',item.spec],...productInfo.map(([key,label])=>[label,info[key]])];
+  modal(item.name,`<div class="details">
+    <div class="details-media">${picture(item)}</div>
+    <div>
+      <div class="details-purchase">
+        <p class="price">${money(item.price)}</p>
+        <p class="checkout-note">${item.stock?'Наличие и получение подтвердит магазин.':'Нет в наличии'}</p>
+        <div class="details-actions">${addButton(item,'gold')} <button data-action="cart" class="button outline">Открыть корзину</button></div>
+      </div>
+      <dl>${specifications.filter(([,value])=>value).map(([k,v])=>`<div><dt>${k}</dt><dd>${escape(v)}</dd></div>`).join('')}</dl>
+      ${info.registryUrl
+        ? `<p class="checkout-note"><a href="${escape(info.registryUrl)}" target="_blank" rel="noopener noreferrer">Документ о соответствии в реестре</a></p>`
+        : '<p class="checkout-note">Документ о соответствии можно запросить у магазина.</p>'}
+      <p class="checkout-note">Сверьте спецификацию с руководством автомобиля перед покупкой.${illustration}</p>
+    </div>
+  </div>`,'product');
 }
 
 function cartOrderText(items) {
@@ -207,7 +231,7 @@ function openCart(focus,notice='',ready=false) {
     ? '<button class="button gold" data-action="fix-cart">Скорректировать количество</button>'
     : ready
       ? `<a class="button gold" id="cart-send" href="${escape(whatsappUrl(cartOrderText(items)))}" target="_blank" rel="noopener noreferrer">Отправить через WhatsApp ${icon('arrow')}</a>`
-      : `<button class="button gold" data-action="check-cart">Подготовить заказ ${icon('arrow')}</button>`;
+      : `<button class="button gold" data-action="check-cart">Продолжить в WhatsApp ${icon('arrow')}</button>`;
   modal('Корзина',`<div class="cart-items">${items.map(({item,quantity})=>`<div class="line-item">
     <div class="cart-product"><span class="cart-photo">${picture(item)}</span><div><strong>${displayName(item)}</strong><small>${item.volume} л · ${money(item.price)} за шт.</small>
     ${quantity>item.stock?`<small class="stock out">${item.stock?'Доступно '+item.stock+' шт.':'Нет в наличии'}</small>`:''}</div></div>
@@ -215,7 +239,7 @@ function openCart(focus,notice='',ready=false) {
     <strong>${money(item.price*quantity)}</strong><button class="icon-button" data-remove="${item.id}" aria-label="Удалить ${escape(item.name)}">${icon('close')}</button>
     </div>`).join('')}</div>
     <div class="subtotal"><span>Сумма товаров</span><span>${money(subtotal())}</span></div>
-    <p class="checkout-note" id="cart-status" role="status">${escape(notice || (unavailable?'Проверьте количество с учётом остатков.':ready?'Проверьте сообщение и отправьте его в WhatsApp. Доставку и итоговую сумму уточнит магазин.':'Доставка и оплата согласуются с магазином.'))}</p>
+    <p class="checkout-note" id="cart-status" role="status">${escape(notice || (unavailable?'Проверьте количество с учётом остатков.':ready?'Проверьте сообщение и отправьте его в WhatsApp. Доставку и итоговую сумму уточнит магазин.':'Проверим цены и остатки, затем подготовим сообщение в WhatsApp. Условия доставки и оплаты подтвердит магазин.'))}</p>
     <div class="cart-actions">${action}
       ${ready?'<button class="button outline" data-action="copy-cart">Скопировать заказ</button>':''}
       <button class="plain" data-action="catalog">Продолжить покупки</button>
@@ -447,6 +471,11 @@ document.addEventListener('click',event=>{
     if (d.brand) $('brand-filter').value=d.brand;
     renderProducts(); focusCatalog();
   }
+  if (d.viscosity) {
+    const filter = $('viscosity-filter');
+    filter.value = filter.value===d.viscosity ? '' : d.viscosity;
+    renderProducts();
+  }
   if (d.product) details(product(d.product));
   if (d.add && quantity(Number(d.add),1)) notify('Добавлено в корзину');
   if (d.plus && quantity(Number(d.plus),1)) openCart(`[data-plus="${d.plus}"]:not(:disabled)`);
@@ -509,8 +538,11 @@ document.addEventListener('submit',async event=>{
       return;
     }
     const categoryName = form.elements.category.selectedOptions[0].textContent;
-    const details = form.elements.details.value.trim();
-    const message = ['Здравствуйте! Нужна помощь с подбором масла.', vehicle, categoryName, details].filter(Boolean).join('\n');
+    const year = form.elements.year.value.trim();
+    const engine = form.elements.engine.value.trim();
+    const message = ['Здравствуйте! Нужна помощь с подбором масла.',
+      'Автомобиль: '+vehicle, year && 'Год выпуска: '+year, engine && 'Двигатель: '+engine,
+      'Что подобрать: '+categoryName].filter(Boolean).join('\n');
     location.assign(whatsappUrl(message));
   }
   if (form.id==='admin-login' || form.id==='admin-credential') {
