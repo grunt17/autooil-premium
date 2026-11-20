@@ -668,6 +668,26 @@ $('query').addEventListener('input',renderProducts);
 selectors.forEach(id=>$(id).addEventListener('change',renderProducts));
 $('all-products').addEventListener('click',()=>{clearFilters();showAll=true;renderProducts();});
 $('reset').addEventListener('click',()=>{clearFilters();renderProducts();});
+const heroAnimation = $('hero-animation');
+const heroVideo = $('hero-video');
+heroAnimation.addEventListener('click', () => {
+  if (!heroAnimation.checked) {
+    heroVideo.pause();
+    return;
+  }
+  heroVideo.muted = true;
+  if (!heroVideo.hasAttribute('src')) heroVideo.src = heroVideo.dataset.src;
+  if (heroVideo.error) heroVideo.load();
+  void heroVideo.play().catch(() => heroVideo.classList.remove('is-playing'));
+});
+heroVideo.addEventListener('playing', () => {
+  if (heroAnimation.checked) heroVideo.classList.add('is-playing');
+  else heroVideo.pause();
+});
+for (const event of ['pause','waiting','error']) {
+  heroVideo.addEventListener(event, () => heroVideo.classList.remove('is-playing'));
+}
+
 syncCart(false);
 if (location.pathname.replace(/\/$/,'')==='/admin') {
   document.title='Управление магазином — AutoOil Premium';

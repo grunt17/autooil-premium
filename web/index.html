@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#12161b">
   <title>AutoOil Premium — интернет-магазин автомасел</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/style.css?v=23">
-  <script type="module" src="/app.js?v=11"></script>
+  <link rel="stylesheet" href="/style.css?v=24">
+  <script type="module" src="/app.js?v=24"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -47,7 +47,11 @@
   </header>
   <main id="storefront">
     <section class="hero">
-      <div class="hero-motion" aria-hidden="true"><div class="hero-frames"></div></div>
+      <input type="checkbox" class="hero-switch" id="hero-animation" aria-label="Анимация баннера">
+      <div class="hero-motion" aria-hidden="true">
+        <video class="hero-video" id="hero-video" data-src="/assets/hero-motion.mp4" muted playsinline loop preload="none"></video>
+        <div class="hero-frames"></div>
+      </div>
       <div class="wrap hero-inner">
         <div class="hero-copy">
           <div class="eyebrow"><span></span> МОТОРНЫЕ И ТРАНСМИССИОННЫЕ МАСЛА</div>
@@ -56,6 +60,7 @@
           <div class="hero-actions">
             <a class="button gold" href="#contacts">Подобрать масло <svg><use href="#arrow"/></svg></a>
             <a class="button hero-secondary" href="#catalog">Смотреть каталог</a>
+            <label class="button hero-secondary hero-animation-button" for="hero-animation"><span class="hero-start">▶ Старт анимации</span><span class="hero-stop">■ Остановить</span></label>
           </div>
         </div>
       </div>

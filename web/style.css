@@ -44,7 +44,7 @@ dialog{max-width:min(100vw - 24px,630px);width:100%;max-height:calc(100dvh - 26p
 @media(max-width:650px){.contact-strip{align-items:flex-start;flex-direction:column}}
 
 @media(max-width:850px){.hero::before{background-position:85% center}}
-.hero-motion{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;container-type:size}
+.hero-motion{display:none;position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;container-type:size}
 .hero-frames{position:absolute;inset:0;background:url("/assets/hero-motion-fallback.webp?v=2") center 48%/cover no-repeat}
 @supports(width:1cqh){
   .hero-frames{
@@ -57,7 +57,14 @@ dialog{max-width:min(100vw - 24px,630px);width:100%;max-height:calc(100dvh - 26p
 /* Each 100% position spans nine frames. The unseen endpoint marks the next step. */
 @keyframes hero-frame-column{from{background-position-x:0}to{background-position-x:111.111111%}}
 @keyframes hero-frame-row{from{background-position-y:0}to{background-position-y:111.111111%}}
-@keyframes hero-light-breathe{from{opacity:.08}to{opacity:.28}}
+.hero-switch{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
+.hero-switch:focus-visible ~ .hero-inner .hero-animation-button{outline:2px solid var(--gold);outline-offset:3px}
+.hero-switch:checked ~ .hero-motion{display:block}
+.hero-animation-button{cursor:pointer}
+.hero-animation-button .hero-stop,.hero-switch:checked ~ .hero-inner .hero-start{display:none}
+.hero-switch:checked ~ .hero-inner .hero-stop{display:inline}
+.hero-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 48%}
+.hero-video.is-playing + .hero-frames{visibility:hidden;animation-play-state:paused}
 
 .category-placeholder{width:100%;aspect-ratio:3/2;display:grid;place-items:center;background:#171c23;color:var(--gold)}
 .category-placeholder svg{width:42px;height:42px}
@@ -212,11 +219,4 @@ dialog{max-width:min(100vw - 24px,630px);width:100%;max-height:calc(100dvh - 26p
   .hero::after{background:linear-gradient(90deg,#101413ed,#10141349 88%),linear-gradient(0deg,#101413a1,transparent 52%)}
 }
 
-@media(prefers-reduced-motion:reduce){
-  .hero-frames{display:none}
-  .hero-motion::after{
-    content:"";position:absolute;inset:0;
-    background:radial-gradient(ellipse at 76% 53%,#edc88865,transparent 31%);
-    animation:hero-light-breathe 4s ease-in-out infinite alternate;
-  }
-}
+@media(max-width:850px){.hero-video{object-position:70% 50%}}
