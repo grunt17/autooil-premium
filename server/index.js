@@ -213,7 +213,9 @@ const postLimits = new Map([
   ['/api/orders',16384], ['/api/requests',8192],
 ]);
 const catalogPath = '/api/catalog';
-const publicCatalogCache = 'public, max-age=20';
+const catalogTtlSeconds = 20;
+let catalogMemo;
+let catalogRevision = 0;
 const privateRoutes = {'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'};
 const contentPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'";
 
@@ -260,26 +262,46 @@ function catalogCacheKey(request) {
   return new Request(new URL(catalogPath,request.url));
 }
 
+function catalogResponse(body,status,seconds=0) {
+  return new Response(body,{headers:{
+    'Content-Type':'application/json',
+    'Cache-Control':seconds ? 'public, max-age='+seconds : 'no-store',
+    'Server-Timing':'catalog-cache;desc="'+status+'"',
+  }});
+}
+
 async function publicCatalog(request,db,context) {
   const fresh = new URL(request.url).searchParams.get('fresh') === '1';
-  const cache = fresh ? null : globalThis.caches?.default;
-  const key = cache ? catalogCacheKey(request) : null;
+  const key = fresh ? null : catalogCacheKey(request);
+  const started = Date.now();
+  const revision = catalogRevision;
+  if (key && catalogMemo?.url===key.url && catalogMemo.expiresAt>started) {
+    const seconds = Math.max(1,Math.floor((catalogMemo.expiresAt-started)/1000));
+    return catalogResponse(catalogMemo.body,'hit-memory',seconds);
+  }
+
+  const cache = key && globalThis.caches?.default;
   const cached = cache && await cache.match(key).catch(()=>null);
   if (cached) {
     const result = new Response(cached.body,cached);
-    result.headers.set('Server-Timing','catalog-cache;desc="hit"');
+    result.headers.set('Server-Timing','catalog-cache;desc="hit-edge"');
     return result;
   }
 
   const [items,storefront] = await Promise.all([catalog(db),getStorefront(db)]);
-  const response = Response.json({products:items,...storefront,brands:[...new Set([...brands,...items.map(p=>p.brand)])],shipping},{
-    headers:{
-      'Cache-Control':fresh ? 'no-store' : publicCatalogCache,
-      'Server-Timing':fresh ? 'catalog-cache;desc="bypass"' : 'catalog-cache;desc="miss"',
-    },
-  });
+  const body = JSON.stringify({products:items,...storefront,brands:[...new Set([...brands,...items.map(p=>p.brand)])],shipping});
+  if (fresh) return catalogResponse(body,'bypass');
+  if (revision!==catalogRevision) return catalogResponse(body,'miss');
+  catalogMemo = {url:key.url,body,expiresAt:Date.now()+catalogTtlSeconds*1000};
+  const response = catalogResponse(body,'miss',catalogTtlSeconds);
   if (cache && context) context.waitUntil(cache.put(key,response.clone()).catch(()=>{}));
   return response;
+}
+
+async function invalidateCatalog(request) {
+  catalogRevision++;
+  catalogMemo = undefined;
+  await globalThis.caches?.default?.delete(catalogCacheKey(request)).catch(()=>{});
 }
 
 async function api(request, env, path, context) {
@@ -358,7 +380,7 @@ export default {
       try {
         response = await api(request,env,path,context);
         if (response.ok && request.method==='POST' && (path==='/api/admin/product' || path==='/api/admin/storefront')) {
-          await globalThis.caches?.default?.delete(catalogCacheKey(request)).catch(()=>{});
+          await invalidateCatalog(request);
         }
       } catch (error) {
         console.error('Store API failure',path,error.name);
