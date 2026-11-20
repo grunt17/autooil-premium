@@ -95,8 +95,8 @@ dialog{max-width:min(100vw - 24px,630px);width:100%;max-height:calc(100dvh - 26p
 .filter-chip:hover,.filter-chip[aria-pressed=true]{background:#fff3d3;border-color:#b78320;color:#523301}
 .filter-bar{background:#f6f5f3}
 .product{gap:0;padding:9px;border-color:#e6e3dc;background:white}
-.product-media{height:175px;border-radius:9px;background:#f7f6f3}
-.product-media img{width:90%;height:90%}
+.product-media{position:relative;height:175px;border-radius:9px;background:#f7f6f3}
+.product-media img{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px)}
 .photo-placeholder{width:min(62px,70%);aspect-ratio:1;display:grid;place-items:center;border:1px solid #d4c4a1;border-radius:14px;color:#916317;background:#eee8db}
 .photo-placeholder svg{width:54%;height:54%}
 .product-copy{padding:10px 5px 8px}

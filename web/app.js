@@ -466,9 +466,11 @@ document.addEventListener('click',event=>{
   if (!button) return;
   const d = button.dataset;
   if (d.category || d.brand) {
-    clearFilters();
     if (d.category) $('category-filter').value=d.category;
-    if (d.brand) $('brand-filter').value=d.brand;
+    if (d.brand) {
+      const filter = $('brand-filter');
+      filter.value = filter.value===d.brand ? '' : d.brand;
+    }
     renderProducts(); focusCatalog();
   }
   if (d.viscosity) {
