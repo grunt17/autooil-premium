@@ -200,6 +200,3 @@ dialog{max-width:min(100vw - 24px,630px);width:100%;max-height:calc(100dvh - 26p
 @media(max-width:550px){
   .hero-inner{padding-bottom:66px}
 }
-@media(prefers-reduced-motion:reduce){
-  .hero-motion,.hero-motion-control{display:none}
-}
