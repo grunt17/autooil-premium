@@ -33,7 +33,7 @@ dialog{max-width:min(100vw - 24px,630px);width:100%;max-height:calc(100dvh - 26p
 .contact-strip h2{color:#fff;font-size:17px}
 .contact-actions{display:flex;flex-wrap:wrap;gap:8px}
 .footer .contact-actions .button{min-height:44px;gap:8px;border:1px solid #ffffff24;padding:9px 14px;color:#fff;font-size:13px;font-weight:750;transition:background .2s ease}
-.contact-actions .button svg{width:19px;height:19px}
+.contact-actions .button svg{width:19px;height:19px;pointer-events:none}
 .contact-actions .contact-mark{fill:currentColor;stroke:none}
 .footer .contact-whatsapp{background:#137849}
 .footer .contact-whatsapp:hover{background:#108557}
@@ -183,6 +183,5 @@ dialog{max-width:min(100vw - 24px,630px);width:100%;max-height:calc(100dvh - 26p
   .line-item>.icon-button{justify-self:end}
 }
 
-.footer .contact-actions .contact-whatsapp{width:44px;padding:0}
 .footer .contact-actions .contact-email{background:#282e36;color:#fff}
 .footer .contact-actions .contact-email:hover{background:#353d47}
