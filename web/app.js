@@ -668,24 +668,14 @@ $('query').addEventListener('input',renderProducts);
 selectors.forEach(id=>$(id).addEventListener('change',renderProducts));
 $('all-products').addEventListener('click',()=>{clearFilters();showAll=true;renderProducts();});
 $('reset').addEventListener('click',()=>{clearFilters();renderProducts();});
-const heroAnimation = $('hero-animation');
-const heroVideo = $('hero-video');
-heroAnimation.addEventListener('click', () => {
-  if (!heroAnimation.checked) {
-    heroVideo.pause();
-    return;
+function startHeroVideo() {
+  const video = $('hero-video');
+  video.addEventListener('playing', () => video.classList.add('is-playing'));
+  for (const event of ['pause','waiting','error']) {
+    video.addEventListener(event, () => video.classList.remove('is-playing'));
   }
-  heroVideo.muted = true;
-  if (!heroVideo.hasAttribute('src')) heroVideo.src = heroVideo.dataset.src;
-  if (heroVideo.error) heroVideo.load();
-  void heroVideo.play().catch(() => heroVideo.classList.remove('is-playing'));
-});
-heroVideo.addEventListener('playing', () => {
-  if (heroAnimation.checked) heroVideo.classList.add('is-playing');
-  else heroVideo.pause();
-});
-for (const event of ['pause','waiting','error']) {
-  heroVideo.addEventListener(event, () => heroVideo.classList.remove('is-playing'));
+  video.muted = true;
+  video.src = video.dataset.src;
 }
 
 syncCart(false);
@@ -700,6 +690,7 @@ if (location.pathname.replace(/\/$/,'')==='/admin') {
     else $('admin').innerHTML=`<p class="empty">${escape(error.message)} <a class="plain" href="/admin">Повторить</a></p>`;
   });
 } else {
+  startHeroVideo();
   loadCatalog().catch(error=>{
     $('products').innerHTML=`<p class="empty">${escape(error.message)} <button class="plain" id="retry">Повторить</button></p>`;
     $('retry').addEventListener('click',()=>location.reload());
