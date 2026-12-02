@@ -3,6 +3,7 @@ import {readFile, readdir} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {after, test} from 'node:test';
 import worker from '../dist/server/index.js';
+import {processMail} from '../dist/server/mail.mjs';
 
 const origin = 'https://shop.test';
 const sqlite = new DatabaseSync(':memory:');
@@ -74,6 +75,89 @@ function post(path, data, headers = {}, runtime = env) {
     method:'POST', headers:{Origin:origin,'Content-Type':'application/json',...headers}, body:JSON.stringify(data),
   },runtime);
 }
+
+test('customer isolation, inventory and durable notifications outside business hours', async t => {
+  let now = Date.parse('2026-12-01T22:15:00Z');
+  t.mock.method(Date,'now',()=>now);
+  const delivered = new Map();
+  let failed = false;
+  const runtime = {...env,LOCAL_DEMO:true,STORE_ORIGIN:origin,CUSTOMER_SECRET:'test-customer-secret-for-synthetic-fixtures',
+    STORE_CLIENT_RECEIPTS:'1',DEV_MAIL:async (message,key)=>{
+      if (key.startsWith('order/') && !failed) { failed=true; throw new Error('test temporary failure'); }
+      delivered.set(key,message);
+      return 'provider-'+key;
+    }};
+  const password = 'Synthetic test password';
+  const findToken = (email,kind) => {
+    const message = [...delivered.values()].reverse().find(item=>item.to[0]===email && item.text.includes('#'+kind+'='));
+    return new RegExp('#'+kind+'=([a-f0-9.]+)').exec(message.text)[1];
+  };
+  async function register(email) {
+    assert.equal((await post('/api/account/register',{email,password},{},runtime)).status,202);
+    assert.equal((await post('/api/account/login',{email,password},{},runtime)).status,403);
+    await processMail(runtime);
+    const token = findToken(email,'verify');
+    assert.equal((await post('/api/account/verify',{token,password},{},runtime)).status,200);
+    assert.equal((await post('/api/account/verify',{token,password},{},runtime)).status,400);
+    const login = await post('/api/account/login',{email,password},{},runtime);
+    assert.equal(login.status,200);
+    const cookie = login.headers.get('Set-Cookie');
+    assert.match(cookie,/Path=\/;.*Secure; HttpOnly; SameSite=Lax/);
+    return {Cookie:cookie.split(';')[0]};
+  }
+  const buyer = await register('buyer@shop.test');
+  const other = await register('other@shop.test');
+  const catalog = await (await call('/api/catalog?fresh=1',{},runtime)).json();
+  const product = catalog.products.find(p=>p.stock>=2);
+  const order = {id:crypto.randomUUID(),customer:'Тестовый клиент',phone:'+79990000001',delivery:'pickup',
+    items:[{id:product.id,quantity:1,price:product.price}]};
+  assert.equal((await post('/api/orders',order,{...buyer,Origin:'https://other.test'},runtime)).status,403);
+  assert.equal((await post('/api/orders',{...order,items:[{...order.items[0],price:1}]},buyer,runtime)).status,409);
+  const [submitted,retried] = await Promise.all([post('/api/orders',order,buyer,runtime),post('/api/orders',order,buyer,runtime)]);
+  assert.deepEqual([submitted.status,retried.status].sort(),[200,201]);
+  assert.equal((await submitted.json()).total,product.price);
+  const lookup = '/api/orders?id='+order.id;
+  assert.equal((await call(lookup,{headers:buyer},runtime)).status,200);
+  assert.equal((await call(lookup,{headers:other},runtime)).status,404);
+  assert.deepEqual(await (await call('/api/orders',{headers:other},runtime)).json(),[]);
+  assert.equal((await call('/api/admin/records?tab=orders',{headers:buyer},runtime)).status,401);
+  assert.equal((await post('/api/admin/order',{id:order.id,status:'confirmed'},buyer,runtime)).status,401);
+  const request = {id:crypto.randomUUID(),customer:order.customer,phone:order.phone,category:catalog.categories[0].id,vehicle:'Synthetic vehicle'};
+  assert.equal((await post('/api/requests',request,buyer,runtime)).status,201);
+  assert.equal((await post('/api/requests',request,buyer,runtime)).status,200);
+  assert.equal((await call('/api/requests?id='+request.id,{headers:other},runtime)).status,404);
+  const adminOrderPath = '/api/admin/records?tab=orders&id='+order.id;
+  const adminOrder = async ()=> (await call(adminOrderPath,{headers:service},runtime)).json();
+  assert.equal((await adminOrder()).mail_state,'pending');
+  const adminRequest = await (await call('/api/admin/records?tab=requests&group=new&from=2026-12-02&to=2026-12-02',{headers:service},runtime)).json();
+  assert.ok(adminRequest.records.some(row=>row.id===request.id && row.status==='new' && !row.viewed_at &&
+    row.created_at==='2026-12-01T22:15:00.000Z'));
+  await processMail(runtime);
+  assert.equal((await adminOrder()).mail_state,'pending');
+  assert.equal((await adminOrder()).mail_attempts,1);
+  now += 60_001;
+  await processMail(runtime);
+  assert.equal((await adminOrder()).mail_state,'sent');
+  assert.equal((await adminOrder()).mail_attempts,2);
+  const mail = delivered.get('order/'+order.id);
+  assert.deepEqual(mail.to,['ronnikarl5@gmail.com']);
+  assert.ok(mail.text.includes(adminOrderPath.replace('&id=','&record=').replace('/api/admin/records','/admin')));
+  assert.ok(!mail.text.includes(order.phone) && !mail.text.includes(order.customer));
+  assert.ok(delivered.has('request/'+request.id) && delivered.has('receipt/'+order.id));
+  assert.equal((await post('/api/admin/viewed',{tab:'orders',id:order.id},trustedOwner,runtime)).status,200);
+  assert.ok((await adminOrder()).viewed_at);
+  assert.equal((await post('/api/admin/order',{id:order.id,status:'processing'},trustedOwner,runtime)).status,200);
+  assert.equal((await post('/api/admin/order',{id:order.id,status:'cancelled'},trustedOwner,runtime)).status,200);
+  assert.deepEqual((await adminOrder()).history.map(event=>event.status),['new','processing','cancelled']);
+  assert.equal(sqlite.prepare('SELECT stock FROM products WHERE id=?').get(product.id).stock,product.stock);
+  assert.equal((await post('/api/account/recover',{email:'buyer@shop.test'},{},runtime)).status,200);
+  await processMail(runtime);
+  const token = findToken('buyer@shop.test','reset');
+  assert.equal((await post('/api/account/reset',{token,password:'New synthetic password'},{},runtime)).status,200);
+  assert.equal((await post('/api/account/reset',{token,password:'Another synthetic password'},{},runtime)).status,400);
+  assert.equal((await call(lookup,{headers:buyer},runtime)).status,401);
+  assert.equal((await post('/api/account/login',{email:'buyer@shop.test',password:'New synthetic password'},{},runtime)).status,200);
+});
 
 test('protected routes, bounded JSON and storefront-only mode', async () => {
   const anonymous = await call('/api/admin/data');
@@ -194,41 +278,9 @@ test('catalog serves concurrent reads with and without a warm cache', async t =>
   assert.equal(reads-startReads,requests*2);
 });
 
-test('cart email uses server prices, fixed recipient and retry identifier', async t => {
-  const runtime={...env,ORDER_MAIL_API_KEY:'test-key',ORDER_MAIL_FROM:'AutoOil <orders@shop.test>'};
-  const {products,orderEmailEnabled}=await (await call('/api/catalog?fresh=1',{},runtime)).json();
-  assert.equal(orderEmailEnabled,true);
-  const [product]=products;
-  const id='16bbe726-7c22-4731-ac03-7ba3e1f3c133';
-  const path='/api/cart-order';
-  const order={id,to:'redirect@shop.test',items:[{
-    id:product.id,quantity:2,price:product.price,item:{name:'UNTRUSTED NAME'},
-  }]};
-  const sent=[];
-  t.mock.method(globalThis,'fetch',async (url,config)=>{
-    sent.push({url,headers:config.headers,body:JSON.parse(config.body)});
-    return Response.json({id:'email-test'});
-  });
-  assert.equal((await post(path,order)).status,503);
-  assert.equal((await post(path,order,{Origin:'https://elsewhere.test'},runtime)).status,403);
-  assert.equal((await post(path,{...order,items:[{...order.items[0],price:1}]},{},runtime)).status,409);
-  assert.equal(sent.length,0);
-  for (let i=0;i<2;i++) {
-    const response=await post(path,order,{},runtime);
-    assert.equal(response.status,201);
-    assert.deepEqual(await response.json(),{number:'16BBE726'});
-  }
-  assert.equal(sent[0].url,'https://api.resend.com/emails');
-  assert.deepEqual(sent[0].body.to,['ronnikarl5@gmail.com']);
-  assert.ok(sent[0].body.text.includes(product.name));
-  assert.ok(sent[0].body.text.includes('2 шт.'));
-  assert.ok(!sent[0].body.text.includes('UNTRUSTED NAME'));
-  assert.equal(sent[0].headers['Idempotency-Key'],'autooil-order/'+id);
-  assert.deepEqual(sent[0],sent[1]);
-
-  t.mock.restoreAll();
-  t.mock.method(globalThis,'fetch',async ()=>Response.json({error:'fake refusal'},{status:429}));
-  assert.equal((await post(path,order,{},runtime)).status,502);
-  sqlite.prepare('UPDATE order_mail_limit SET hits=30').run();
-  assert.equal((await post(path,order,{},runtime)).status,429);
+test('the legacy mail-only order route cannot bypass durable checkout', async t => {
+  const runtime = {...env,ORDER_MAIL_API_KEY:'test-key',ORDER_MAIL_FROM:'AutoOil <orders@shop.test>'};
+  const send = t.mock.method(globalThis,'fetch',async ()=>Response.json({id:'never'}));
+  assert.equal((await post('/api/cart-order',{}, {}, runtime)).status,410);
+  assert.equal(send.mock.calls.length,0);
 });

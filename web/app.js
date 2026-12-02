@@ -3,9 +3,12 @@ const icon = name => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
 const escape = value => String(value ?? '').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
 const rub = new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0});
 const money = value => rub.format(value);
-const date = value => new Date(value).toLocaleString('ru-RU',{dateStyle:'medium',timeStyle:'short'});
-const reference = id => '#' + String(id).slice(0,8).toUpperCase();
-const statusNames = {new:'Новый',confirmed:'Подтверждён',fulfilled:'Выполнен',cancelled:'Отменён'};
+const date = value => new Date(value).toLocaleString('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'});
+const statusNames = {new:'Новый',processing:'В обработке',confirmed:'Подтверждён',fulfilled:'Выполнен',cancelled:'Отменён'};
+const requestStatusNames = {new:'Новая',processing:'В обработке',fulfilled:'Обработана',cancelled:'Отменена'};
+let accountReturn = '';
+let emailToken = null;
+let sessionCustomer = null;
 let catalog = {products:[],categories:[],brands:[],shipping:{}};
 let cart = {};
 let loaded = false;
@@ -14,6 +17,10 @@ let toastTimer;
 let adminTab = 'products';
 let photoDraft;
 let adminData;
+let records = {records:[],page:1};
+let adminFilters = {};
+let selectedRecord = null;
+let recordsError = '';
 const selectors = ['category-filter','brand-filter','viscosity-filter','sort'];
 const quickViscosities = ['5W-30','5W-40','ATF','75W-90','CVT'];
 
@@ -129,6 +136,11 @@ function renderFilters() {
 
 async function loadCatalog(fresh=false) {
   catalog = fresh ? await api('catalog?fresh=1',undefined,{cache:'no-store'}) : await api('catalog');
+  if (catalog.commerceEnabled) {
+    $('consult-contact').hidden=false;
+    for (const input of $('consult-contact').querySelectorAll('input')) { input.disabled=false; input.required=true; }
+    $('consult-note').textContent='Ответим по указанному телефону. Заявка появится в личном кабинете.';
+  }
   if (catalog.menu) $('nav').innerHTML=catalog.menu.map(item=>`<a href="${escape(item.href)}">${escape(item.label)}</a>`).join('');
   if (!loaded) renderFilters();
   loaded = true;
@@ -227,17 +239,15 @@ function openCart(focus,notice='',ready=false) {
     return;
   }
   const unavailable=items.some(({item,quantity})=>quantity>item.stock);
-  const emailEnabled=catalog.orderEmailEnabled===true;
   const action=unavailable
     ? '<button class="button gold" data-action="fix-cart">Скорректировать количество</button>'
+    : catalog.commerceEnabled ? '<button class="button gold" data-action="checkout">Оформить заказ</button>'
     : ready
       ? `<a class="button gold" id="cart-send" href="${escape(whatsappUrl(cartOrderText(items)))}" target="_blank" rel="noopener noreferrer">Отправить через WhatsApp ${icon('arrow')}</a>`
-      : emailEnabled
-        ? `<button type="button" class="button gold" data-action="send-order">Отправить заказ ${icon('arrow')}</button>`
-        : `<button type="button" class="button gold" data-action="check-cart">Продолжить в WhatsApp ${icon('arrow')}</button>`;
+      : `<button type="button" class="button gold" data-action="check-cart">Продолжить в WhatsApp</button>`;
   const message=unavailable ? 'Проверьте количество с учётом остатков.'
+    : catalog.commerceEnabled ? 'Выберите способ получения при оформлении.'
     : ready ? 'Проверьте сообщение и отправьте его в WhatsApp.'
-    : emailEnabled ? 'Список товаров поступит на почту магазина. Для согласования доставки и оплаты свяжитесь с магазином и назовите номер заказа.'
     : 'Отправка с сайта недоступна. Вы можете передать заказ магазину через WhatsApp.';
   modal('Корзина',`<div class="cart-items">${items.map(({item,quantity})=>`<div class="line-item">
     <div class="cart-product"><span class="cart-photo">${picture(item)}</span><div><strong>${displayName(item)}</strong><small>${item.volume} л · ${money(item.price)} за шт.</small>
@@ -249,7 +259,6 @@ function openCart(focus,notice='',ready=false) {
     <p class="checkout-note" id="cart-status" role="status">${escape(notice || message)}</p>
     <div class="cart-actions">${action}
       ${ready?'<button class="button outline" data-action="copy-cart">Скопировать заказ</button>':''}
-      ${emailEnabled && !ready && !unavailable?'<button class="plain" data-action="check-cart">Отправить в WhatsApp</button>':''}
       <button class="plain" data-action="catalog">Продолжить покупки</button>
     </div>`,'cart');
   if (focus) ($('dialog-body').querySelector(focus) || $('dialog-body').querySelector('.cart-actions .button')).focus({preventScroll:true});
@@ -274,57 +283,185 @@ async function prepareCart(button) {
   } finally {button.disabled=false;}
 }
 
-function newOrderAttempt(items) {
-  const key = 'autooil-email-order';
-  const signature=JSON.stringify(items);
-  const attempt={signature,id:crypto.randomUUID(),time:Date.now()};
-  try {
-    const previous=JSON.parse(sessionStorage.getItem(key));
-    if (previous?.signature===signature && attempt.time-previous.time<12*60*60*1000) return previous.id;
-    sessionStorage.setItem(key,JSON.stringify(attempt));
-  } catch {}
-  return attempt.id;
-}
-
-let sendingOrder=false;
-async function sendOrder(button) {
-  if (sendingOrder) return;
-  const items=cartLines().map(({item,quantity})=>({id:item.id,price:item.price,quantity}));
-  if (!items.length) return;
-  sendingOrder=true;
-  button.disabled=true;
-  $('cart-status').textContent='Проверяем цены и отправляем заказ…';
-  try {
-    const {number}=await api('cart-order',{id:newOrderAttempt(items),items});
-    if (!/^[0-9A-F]{8}$/.test(number)) throw new Error('Не удалось подтвердить отправку заказа.');
-    for (const {id,quantity} of items) {
-      const left=(cart[id] || 0)-quantity;
-      if (left>0) cart[id]=left;
-      else delete cart[id];
-    }
-    syncCart();
-    try { sessionStorage.removeItem('autooil-email-order'); } catch {}
-    if ($('dialog').open && $('dialog').dataset.view==='cart') {
-      modal('Заказ отправлен',`<div class="stack"><p>Номер заказа <strong>№${escape(number)}</strong>. Назовите его при обращении, чтобы согласовать доставку и оплату.</p><a class="button gold" href="#store-contacts" data-close-dialog>Связаться с магазином</a></div>`,'order-sent');
-    } else notify('Заказ №'+number+' отправлен');
-  } catch (error) {
-    if (error.status===409) {
-      try {
-        await loadCatalog(true);
-        if (button.isConnected && $('dialog').open) openCart('[data-action="send-order"]',error.message);
-      } catch {}
-    }
-    if (button.isConnected) $('cart-status').textContent=error.message;
-  } finally {
-    button.disabled=false;
-    sendingOrder=false;
-  }
-}
-
 function whatsappUrl(message) {
   const url = new URL($('whatsapp-contact').href);
   url.searchParams.set('text',message);
   return url.href;
+}
+
+const fullNumber = id => '№'+escape(String(id).toUpperCase());
+const privacyLink = '<a href="/legal/privacy" target="_blank" rel="noopener">Политика обработки персональных данных</a>';
+const emailInput = '<label>Электронная почта<input type="email" name="email" autocomplete="email" maxlength="254" required></label>';
+const contactFields = `<div class="form-grid">
+  <label>Имя<input name="customer" autocomplete="given-name" required minlength="2" maxlength="90"></label>
+  <label>Телефон<input name="phone" type="tel" autocomplete="tel" required maxlength="30"></label>
+</div>`;
+
+function showAccountForm(action,notice='') {
+  const titles = {login:'Войти',register:'Зарегистрироваться',recover:'Восстановить пароль',
+    resend:'Запросить письмо ещё раз',verify:'Подтвердить email',reset:'Установить новый пароль'};
+  const confirmation = ['reset','verify'].includes(action);
+  const password = ['login','register','reset','verify'].includes(action);
+  const passwordLabel = action==='verify' ? 'Пароль, указанный при регистрации' : 'Пароль';
+  modal(titles[action],`<form id="account-form" class="stack account-form" data-action="${action}">
+    ${confirmation?'':emailInput}
+    ${password?`<label>${passwordLabel}<input type="password" name="password" autocomplete="${['login','verify'].includes(action)?'current-password':'new-password'}"
+      minlength="12" maxlength="128" required></label>`:''}
+    ${action==='register'?'<p>Пароль должен содержать не менее 12 символов.</p><p>'+privacyLink+'</p>':''}
+    <button type="submit" class="button gold">${titles[action]}</button>
+    <p class="form-status" role="status" ${notice?'':'hidden'}>${escape(notice)}</p>
+    <div class="account-links">${['login','register','recover','resend'].filter(key=>key!==action).map(key=>
+      `<button type="button" class="plain" data-account-form="${key}">${titles[key]}</button>`).join('')}</div>
+  </form>`,'account');
+}
+
+async function openAccount() {
+  const {customer,enabled} = await api('account/session');
+  sessionCustomer = customer;
+  if (!enabled) {
+    modal('Личный кабинет','<p>Регистрация и вход пока недоступны. Корзина и контакты магазина доступны на витрине.</p><div class="actions"><button type="button" class="button gold" data-action="cart">Открыть корзину</button></div>','account');
+    return;
+  }
+  if (!customer) {
+    modal('Личный кабинет','<div class="actions"><button class="button gold" data-account-form="login">Войти</button><button class="button outline" data-account-form="register">Зарегистрироваться</button></div>','account');
+    return;
+  }
+  if (accountReturn==='checkout') { accountReturn=''; await openCheckout(); return; }
+  if (accountReturn==='consult') {
+    accountReturn='';
+    $('dialog').close();
+    $('consult-form').querySelector('button').focus();
+    formStatus($('consult-form'),'Вы вошли. Проверьте форму и отправьте заявку.');
+    return;
+  }
+  const id = new URLSearchParams(location.hash.slice(1)).get('order');
+  const [orders,requests] = await Promise.all([api(id?'orders?id='+encodeURIComponent(id):'orders'),api('requests')]);
+  const orderCards = (id ? [orders] : orders).map(record=>`<article class="record"><h3 class="record-code">${fullNumber(record.id)}</h3>
+    <p>${date(record.created_at)} (Москва) · ${escape(statusNames[record.status])} · ${money(record.total)}</p>${itemList(record)}</article>`).join('');
+  const requestCards = requests.map(record=>`<article class="record"><h3 class="record-code">${fullNumber(record.id)}</h3>
+    <p>${date(record.created_at)} (Москва) · ${escape(requestStatusNames[record.status])}</p><p>${escape(record.comment)}</p></article>`).join('');
+  modal('Личный кабинет',`<div class="stack"><h3>Профиль</h3><p>${escape(customer.email)}</p>
+    <div class="account-links"><button class="button outline" data-action="account-logout">Выйти</button>
+    ${id?'<button class="button outline" data-action="all-orders">Все заказы</button>':''}
+    <button class="button outline" data-action="cart">Корзина</button></div>
+    <h3>Заказы</h3><div class="account-order-list">${orderCards||'<p>Заказов пока нет.</p>'}</div>
+    <h3>Заявки на подбор масла</h3><div class="account-order-list">${requestCards||'<p>Заявок пока нет.</p>'}</div></div>`,'account');
+}
+
+async function submitAccount(form) {
+  pending(form,true);
+  try {
+    const action = form.dataset.action;
+    const data = Object.fromEntries(new FormData(form));
+    if (['verify','reset'].includes(action)) data.token=emailToken;
+    const result = await api('account/'+action,data);
+    if (action==='login') {
+      await openAccount();
+    } else if (['verify','reset'].includes(action)) {
+      emailToken=null;
+      showAccountForm('login',action==='verify'?'Email подтверждён. Войдите в личный кабинет.':'Пароль обновлён. Войдите в личный кабинет.');
+    } else {
+      form.reset();
+      formStatus(form,result.message);
+    }
+  } catch (error) { formStatus(form,error.message,true); }
+  finally { pending(form,false); }
+}
+
+function checkoutDelivery(form) {
+  const method = form.elements.delivery.value;
+  const courier = method==='courier';
+  for (const input of form.querySelectorAll('[data-courier] input')) { input.disabled=!courier; input.required=courier; }
+  form.querySelector('[data-courier]').hidden=!courier;
+  form.querySelector('[data-checkout-total]').textContent=money(subtotal()+(catalog.shipping[method]?.price || 0));
+}
+
+async function openCheckout() {
+  const {customer} = await api('account/session');
+  sessionCustomer = customer;
+  if (!customer) {
+    accountReturn='checkout';
+    showAccountForm('login','Войдите или зарегистрируйтесь, чтобы оформить заказ. Товары останутся в корзине.');
+    return;
+  }
+  modal('Оформление заказа',`<form class="stack checkout-form" id="checkout-form">
+    ${contactFields}
+    <label>Получение<select name="delivery">${Object.entries(catalog.shipping).map(([key,method])=>
+      opt(key,`${method.name} · ${money(method.price)}`)).join('')}</select></label>
+    <div class="form-grid" data-courier hidden>
+      <label>Город<input name="city" autocomplete="address-level2" maxlength="90"></label>
+      <label>Адрес<input name="address" autocomplete="street-address" maxlength="220"></label>
+    </div>
+    <p>К оплате при получении <strong data-checkout-total></strong></p>
+    <p><a href="/legal/offer" target="_blank" rel="noopener">Условия заказа</a> · ${privacyLink}</p>
+    <button type="submit" class="button gold">Отправить заказ</button>
+    <button type="button" class="plain" data-action="cart">Вернуться в корзину</button>
+    <p class="form-status" role="status" hidden></p>
+  </form>`,'checkout');
+  checkoutDelivery($('checkout-form'));
+}
+
+const volatileAttempts = new Map();
+async function submissionAttempt(kind,data) {
+  const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([sessionCustomer?.id,data])));
+  const fingerprint = Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+  const key = 'autooil-submit-'+kind;
+  const previous = readLocal(key,volatileAttempts.get(key));
+  if (previous?.fingerprint===fingerprint) return previous.id;
+  const entry = {fingerprint,id:crypto.randomUUID()};
+  volatileAttempts.set(key,entry);
+  setLocal(key,entry);
+  return entry.id;
+}
+
+function clearAttempt(kind,id) {
+  const key='autooil-submit-'+kind;
+  if (readLocal(key,volatileAttempts.get(key))?.id!==id) return;
+  volatileAttempts.delete(key);
+  try { localStorage.removeItem(key); } catch {}
+}
+
+async function submitCheckout(form) {
+  const items=cartLines().map(({item,quantity})=>({id:item.id,price:item.price,quantity}));
+  const data = {...Object.fromEntries(new FormData(form)),items};
+  pending(form,true);
+  try {
+    const id = await submissionAttempt('order',data);
+    const result = await api('orders',{...data,id});
+    for (const {id,quantity} of items) {
+      const left = (cart[id] || 0)-quantity;
+      if (left>0) cart[id]=left;
+      else delete cart[id];
+    }
+    syncCart();
+    clearAttempt('order',id);
+    modal('Заказ принят',`<div class="stack"><p class="record-code">${fullNumber(result.id)}</p><p>Сумма ${money(result.total)}</p>
+      <button class="button gold" data-action="open-account">Перейти в личный кабинет</button></div>`,'order-sent');
+  } catch (error) {
+    if (error.status===409) {
+      await loadCatalog(true).catch(()=>{});
+      openCart('',error.message);
+    } else formStatus(form,error.message,true);
+  } finally { pending(form,false); }
+}
+
+async function submitConsult(form) {
+  pending(form,true);
+  try {
+    ({customer:sessionCustomer}=await api('account/session'));
+    if (!sessionCustomer) {
+      accountReturn='consult';
+      showAccountForm('login','Войдите или зарегистрируйтесь, чтобы сохранить заявку.');
+      return;
+    }
+    const data = Object.fromEntries(new FormData(form));
+    const id = await submissionAttempt('request',data);
+    const result = await api('requests',{...data,id});
+    form.reset();
+    clearAttempt('request',id);
+    formStatus(form,'Заявка принята. Номер ' + result.id.toUpperCase());
+  } catch (error) { formStatus(form,error.message,true); }
+  finally { pending(form,false); }
 }
 
 function formStatus(form,text,error=false) {
@@ -364,11 +501,12 @@ function credentialEditor() {
   </form>`;
 }
 function showAdmin() {
-  const {orders,requests,products,access} = adminData;
+  const {products,access} = adminData;
   const tabs = [['orders','Заказы'],['requests','Заявки'],['products','Товары и цены'],['menu','Меню и категории'],['launch','Запуск продаж']];
   if (access==='owner') tabs.push(['security','Вход и пароль']);
   const launch = () => `<article class="record legal-copy">
     <h3>Перед открытием продаж</h3>
+    ${adminData.mailConfigured?'':'<p>Почтовый сервис не подключён. Нужны HTTPS-адрес API, ключ и подтверждённый отправитель.</p>'}
     <ol>
       <li>Сверить вид деятельности продавца с перечнем по постановлению № 725 и подать уведомление Роспотребнадзору до начала деятельности, если оно требуется.</li>
       <li>Добавить реквизиты продавца, фактические условия самовывоза и доставки, канал для претензий и адрес возврата.</li>
@@ -378,22 +516,96 @@ function showAdmin() {
       <li>Проверить подтверждение с номером заказа и передачу покупателю информации о возврате при выдаче товара.</li>
     </ol>
   </article>`;
-  const ordersList = () => orders.map(o=>`<article class="record"><h3>${reference(o.id)} · ${escape(statusNames[o.status])} · ${money(o.total)}</h3>
-    <p>${date(o.created_at)} · ${escape(o.customer)} · <a href="tel:${escape(o.phone.replace(/[^+\d]/g,''))}">${escape(o.phone)}</a></p>
-    <p>${o.delivery==='courier'?'Доставка':'Самовывоз'} · ${escape(o.city)} ${escape(o.address)}</p>
-    ${o.comment?`<p>${escape(o.comment)}</p>`:''}${itemList(o)}
-    <div class="actions">${['cancelled','fulfilled'].includes(o.status)?'':[['confirmed','Подтвердить'],['fulfilled','Выполнить'],['cancelled','Отменить']].filter(([key])=>key!==o.status).map(([key,label])=>`<button class="button outline" data-order="${o.id}" data-status="${key}">${label}</button>`).join('')}</div></article>`).join('');
-  const requestList = () => requests.map(r=>`<article class="record"><h3>${reference(r.id)} · ${r.status==='new'?'Новая':'Обработана'}</h3>
-    <p>${date(r.created_at)} · ${escape(r.customer)} · <a href="tel:${escape(r.phone.replace(/[^+\d]/g,''))}">${escape(r.phone)}</a></p><p>${escape(category(r.category)?.name || r.category)}</p><p>${escape(r.comment)}</p>
-    <div class="actions"><button class="button outline" data-request="${r.id}" data-status="${r.status==='new'?'fulfilled':'new'}">${r.status==='new'?'Отметить обработанной':'Вернуть в новые'}</button></div></article>`).join('');
   const productsList = () => `<button class="button gold new-listing" data-edit-product="new">Добавить товар</button>`+
     products.map(p=>`<article class="inventory record"><strong>${displayName(p)} · ${p.volume} л</strong>
     <span>${money(p.price)}</span><span>${p.stock} шт.</span><span class="stock ${p.visible?'':'out'}">${p.visible?'На витрине':'Скрыт'}</span>
     <button class="button outline" data-edit-product="${p.id}">Редактировать</button></article>`).join('');
-  const content = {orders:ordersList,requests:requestList,products:productsList,menu:storefrontEditor,security:credentialEditor,launch}[adminTab]();
+  const content = {orders:showRecords,requests:showRecords,products:productsList,menu:storefrontEditor,security:credentialEditor,launch}[adminTab]();
   $('admin').innerHTML=`<div class="section-head"><h2>Управление магазином</h2><div class="admin-actions">${access==='password'?'<button class="button outline" data-action="admin-logout">Выйти</button>':''}<a class="plain" href="/">В магазин ${icon('arrow')}</a></div></div>
     <div class="tabs">${tabs.map(([name,label])=>`<button class="button outline ${adminTab===name?'current':''}" data-tab="${name}">${label}</button>`).join('')}<button class="button outline" data-action="refresh-admin">Обновить</button></div>
     ${content || '<p class="empty">Пока записей нет.</p>'}`;
+}
+
+function showRecords() {
+  const isOrder = adminTab==='orders';
+  const labels = isOrder ? statusNames : requestStatusNames;
+  const mailStatus = record => ({pending:'Ожидает',sent:'Отправлено сервисом',error:'Ошибка'})[record.mail_state] || 'Задача отсутствует';
+  const back = '<button class="button outline" data-action="record-list">Вернуться к списку</button>';
+  const closed = adminData.commerceEnabled ? '' : '<p class="empty">Приём и изменение записей пока закрыты.</p>';
+  if (recordsError) return `<p class="empty">${escape(recordsError)}</p>${back}`;
+  if (selectedRecord) {
+    const r = selectedRecord;
+    const id = escape(r.id);
+    const operations = isOrder
+      ? (['cancelled','fulfilled'].includes(r.status) ? '' : Object.entries(statusNames).filter(([key])=>key!=='new' && key!==r.status)
+        .map(([key,label])=>`<button class="button outline" data-order="${id}" data-status="${key}">${label}</button>`).join(''))
+      : Object.entries(requestStatusNames).filter(([key])=>key!==r.status)
+        .map(([key,label])=>`<button class="button outline" data-request="${id}" data-status="${key}">${label}</button>`).join('');
+    const content = isOrder
+      ? `<p>${r.delivery==='courier'?'Доставка':'Самовывоз'} · ${escape(r.city)} ${escape(r.address)}</p>
+        <p>Сумма ${money(r.total)}</p>${itemList(r)}
+        <h4>История статусов</h4><ul>${r.history.map(event=>`<li>${date(event.changed_at)} (Москва) · ${escape(statusNames[event.status])}</li>`).join('')}</ul>`
+      : `<p>${escape(adminData.storefront.categories.find(c=>c.id===r.category)?.name || r.category)}</p>`;
+    return `${closed}${back}<article class="record">
+      <h3 class="record-code">${fullNumber(r.id)} · ${escape(labels[r.status])}</h3>
+      <p>${date(r.created_at)} (Москва)</p>
+      <p>${escape(r.customer)} · <a href="tel:${escape(r.phone.replace(/[^+\d]/g,''))}">${escape(r.phone)}</a></p>
+      ${r.comment?`<p>${escape(r.comment)}</p>`:''}${content}
+      <p>Уведомление · ${mailStatus(r)}${r.mail_attempts ? ' · попыток '+r.mail_attempts : ''}</p>
+      ${adminData.commerceEnabled?`<div class="actions">${operations}${r.mail_state==='error' ? `<button class="button outline" data-retry-mail="${id}">Повторить отправку</button>` : ''}</div>`:''}
+    </article>`;
+  }
+  const groupOptions = [['new','Новые'],['active','Актуальные'],['archived','Архив']];
+  const options = (key,entries) => entries.map(([value,label])=>
+    `<option value="${value}" ${adminFilters[key]===value?'selected':''}>${label}</option>`).join('');
+  const list = records.records.map(r=>`<article class="record"><h3 class="record-code">${fullNumber(r.id)}</h3>
+    <p>${date(r.created_at)} (Москва) · ${escape(labels[r.status])} ${!r.viewed_at?'<span class="status-unseen">· Непросмотрено</span>':''}</p>
+    <p>${escape(r.customer)} · ${mailStatus(r)}</p>
+    <button class="button outline" data-record="${escape(r.id)}">Открыть карточку</button></article>`).join('');
+  return `${closed}<form id="record-filters" class="record-filters">
+    <label>Поиск<input name="q" maxlength="100" placeholder="Номер, имя или телефон" value="${escape(adminFilters.q)}"></label>
+    <label>Раздел<select name="group">${options('group',[['','Все'],...groupOptions])}</select></label>
+    <label>Статус<select name="status">${options('status',[['','Все'],...Object.entries(labels)])}</select></label>
+    <label>С даты<input name="from" type="date" value="${escape(adminFilters.from)}"></label>
+    <label>По дату<input name="to" type="date" value="${escape(adminFilters.to)}"></label>
+    <button class="button outline" type="submit">Применить</button>
+  </form>${list||'<p class="empty">Записей нет.</p>'}
+  <div class="actions">
+    ${records.page>1?`<button class="button outline" data-record-page="${records.page-1}">Назад</button>`:''}
+    ${records.more?`<button class="button outline" data-record-page="${records.page+1}">Следующая страница</button>`:''}
+  </div>`;
+}
+
+async function loadRecords() {
+  const tab = adminTab;
+  if (!['orders','requests'].includes(tab)) return;
+  const recordId = new URL(location.href).searchParams.get('record');
+  const query = new URLSearchParams({...adminFilters,tab});
+  if (recordId) query.set('id',recordId);
+  recordsError='';
+  selectedRecord=null;
+  try {
+    const result = await api('admin/records?'+query);
+    if (tab!==adminTab || recordId!==new URL(location.href).searchParams.get('record')) return;
+    if (recordId) selectedRecord=result;
+    else records=result;
+  } catch (error) {
+    if (tab===adminTab) recordsError=error.message;
+  }
+}
+
+async function navigateRecords(tab,id) {
+  adminTab=tab;
+  const url = new URL('/admin',location.origin);
+  if (['orders','requests'].includes(tab)) url.searchParams.set('tab',tab);
+  if (id) url.searchParams.set('record',id);
+  history.replaceState(null,'',url);
+  if (id && adminData.commerceEnabled) {
+    try { await api('admin/viewed',{id,tab}); }
+    catch (error) { notify(error.message); }
+  }
+  await loadRecords();
+  showAdmin();
 }
 function menuRow(item,index) {
   return `<div class="editor-row" data-menu-row>
@@ -504,6 +716,13 @@ async function saveListing(form) {
 }
 async function loadAdmin() {
   adminData = await api('admin/data');
+  const query = new URL(location.href).searchParams;
+  const tab = query.get('tab');
+  if (['orders','requests'].includes(tab)) adminTab=tab;
+  if (query.get('record') && adminData.commerceEnabled && ['orders','requests'].includes(adminTab)) {
+    await api('admin/viewed',{id:query.get('record'),tab:adminTab}).catch(()=>{});
+  }
+  await loadRecords();
   showAdmin();
 }
 async function adminMutation(path,data,button,refresh=true) {
@@ -540,8 +759,14 @@ document.addEventListener('click',event=>{
   if (d.minus && quantity(Number(d.minus),-1)) openCart(`[data-minus="${d.minus}"]`);
   if (d.remove && quantity(Number(d.remove),null)) openCart('.cart-actions .button');
   if (d.action==='cart') openCart();
+  if (d.action==='checkout') void openCheckout().catch(error=>notify(error.message));
+  if (d.action==='open-account') { accountReturn=''; void openAccount().catch(error=>notify(error.message)); }
+  if (d.action==='all-orders') { history.replaceState(null,'',location.pathname); void openAccount().catch(error=>notify(error.message)); }
+  if (d.action==='account-logout') {
+    api('account/logout',{}).then(()=>{ history.replaceState(null,'',location.pathname); return openAccount(); }).catch(error=>notify(error.message));
+  }
+  if (d.accountForm) showAccountForm(d.accountForm);
   if (d.action==='check-cart') void prepareCart(button);
-  if (d.action==='send-order') void sendOrder(button);
   if (d.action==='fix-cart') {
     for (const {item,quantity:count} of cartLines()) {
       if (count<=item.stock) continue;
@@ -570,7 +795,11 @@ document.addEventListener('click',event=>{
   if (d.editProduct) {
     editListing(adminData.products.find(p=>p.id===Number(d.editProduct)));
   }
-  if (d.tab) { adminTab=d.tab;showAdmin(); }
+  if (d.tab) { adminFilters={}; void navigateRecords(d.tab); }
+  if (d.record) void navigateRecords(adminTab,d.record);
+  if (d.action==='record-list') void navigateRecords(adminTab);
+  if (d.recordPage) { adminFilters.page=d.recordPage; void navigateRecords(adminTab); }
+  if (d.retryMail) void adminMutation('retry-mail',{id:d.retryMail,tab:adminTab},button);
   if ('menuAdd' in d) {
     const rows=$('menu-rows');
     const count=rows.children.length;
@@ -588,9 +817,17 @@ document.addEventListener('click',event=>{
 
 document.addEventListener('submit',async event=>{
   const form=event.target;
+  if (form.id==='account-form') {event.preventDefault();await submitAccount(form);}
+  if (form.id==='checkout-form') {event.preventDefault();await submitCheckout(form);}
+  if (form.id==='record-filters') {
+    event.preventDefault();
+    adminFilters=Object.fromEntries(new FormData(form));
+    await navigateRecords(adminTab);
+  }
   if (form.id==='search') {event.preventDefault();renderProducts();focusCatalog();}
   if (form.id==='consult-form') {
     event.preventDefault();
+    if (catalog.commerceEnabled) { await submitConsult(form); return; }
     const vehicle = form.elements.vehicle.value.trim();
     if (!vehicle) {
       formStatus(form,'Укажите марку и модель автомобиля.',true);
@@ -620,6 +857,7 @@ document.addEventListener('submit',async event=>{
 });
 document.addEventListener('change',async event=>{
   const input=event.target;
+  if (input.form?.id==='checkout-form' && input.name==='delivery') checkoutDelivery(input.form);
   if (input.name!=='photo-file' || input.form?.id!=='listing-form') return;
   const form=input.form;
   const preview=$('listing-preview');
@@ -654,6 +892,10 @@ window.addEventListener('storage',event=>{
   if ($('dialog').open && $('dialog').dataset.view==='cart') openCart('', 'Корзина обновлена в другой вкладке.');
 });
 $('basket').addEventListener('click',()=>openCart());
+$('account-button').addEventListener('click',()=>{
+  accountReturn='';
+  void openAccount().catch(error=>notify(error.message));
+});
 $('dialog-close').addEventListener('click',()=>$('dialog').close());
 $('dialog').addEventListener('click',event=>{if(event.target===$('dialog')) $('dialog').close();});
 $('menu-button').addEventListener('click',()=>{
@@ -691,6 +933,15 @@ if (location.pathname.replace(/\/$/,'')==='/admin') {
   });
 } else {
   startHeroVideo();
+  if (location.pathname.replace(/\/$/,'')==='/account') {
+    const query = new URLSearchParams(location.hash.slice(1));
+    const action = ['verify','reset'].find(key=>query.has(key));
+    if (action) {
+      emailToken=query.get(action);
+      history.replaceState(null,'',location.pathname);
+      showAccountForm(action);
+    } else openAccount().catch(error=>notify(error.message));
+  }
   loadCatalog().catch(error=>{
     $('products').innerHTML=`<p class="empty">${escape(error.message)} <button class="plain" id="retry">Повторить</button></p>`;
     $('retry').addEventListener('click',()=>location.reload());

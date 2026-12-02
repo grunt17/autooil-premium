@@ -2,7 +2,7 @@ export const legalPages = {
   'seller': {
     title: 'Контакты магазина',
     body: `
-      <p>Свяжитесь с AutoOil Premium, чтобы уточнить наличие, подобрать масло, согласовать получение или задать вопрос о заказе.</p>
+      <p>Свяжитесь с магазином «Автоил Премиум», чтобы уточнить наличие, подобрать масло, согласовать получение или задать вопрос о заказе.</p>
       <p><a href="tel:+79950093945">+7 995 009‑39‑45</a> · <a href="https://wa.me/79950093945">WhatsApp</a> · <a href="https://t.me/MonolithNorth">@MonolithNorth</a> · <a href="mailto:ronnikarl5@gmail.com">ronnikarl5@gmail.com</a></p>`,
   },
   'offer': {
@@ -22,18 +22,47 @@ export const legalPages = {
       <p>Покупатель вправе предъявить требования по статьям 18–24 Закона РФ «О защите прав потребителей». Если продавец требует вернуть товар с недостатком, возврат производится за его счёт.</p>
       <h2>Как направить обращение</h2>
       <p>Укажите номер заказа или иное подтверждение покупки, товар и требование. Свяжитесь с магазином по указанным <a href="/legal/seller">контактам</a>, чтобы уточнить порядок возврата и адрес отправки.</p>
-      <p class="legal-source"><a href="https://www.consultant.ru/document/cons_doc_LAW_305/1525b1a2f037db240c8e6a749619f86e53857f13/">Статья 26.1 Закона о защите прав потребителей</a> · <a href="https://www.consultant.ru/document/cons_doc_LAW_526704/">Постановление КС РФ от 17.02.2026 № 7-П</a></p>`,
+      <p class="legal-source"><a href="https://zpp.rospotrebnadzor.ru/news/federal/575008">Статья 26.1 Закона о защите прав потребителей</a> · <a href="https://www.ksrf.ru/doc/KSRFDecision889199.pdf">Постановление КС РФ от 17.02.2026 № 7-П</a> · <a href="https://publication.pravo.gov.ru/document/0001202606010077">Правила продажи № 657</a></p>`,
   },
   'privacy': {
     title: 'Обработка персональных данных',
     body: `
       <h2>Корзина и сообщения</h2>
-      <p>Корзина хранится в браузере. При отправке заказа на почту магазина сайт передаёт номер заказа и список товаров с количеством и ценами. Имя и контакты покупателя в корзине не запрашиваются. При переходе в WhatsApp из формы или корзины данные автомобиля или список товаров подставляются в сообщение, которое вы отправляете самостоятельно.</p>
+      <p>Корзина хранится в браузере. При использовании витрины имя, телефон и адрес доставки в корзине не запрашиваются. При переходе в WhatsApp из формы или корзины сведения об автомобиле или список товаров подставляются в сообщение, которое вы отправляете самостоятельно.</p>
       <p>Вопросы по данным можно направить по <a href="/legal/seller">контактам магазина</a>.</p>`,
   },
 };
 
-export function renderLegalPage(page) {
+const escape = value => String(value ?? '').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
+
+export function productionLegalPage(slug,terms) {
+  if (!Object.hasOwn(legalPages,slug)) return null;
+  const page = legalPages[slug];
+  const paragraph = value => `<p>${escape(value)}</p>`;
+  const seller = [terms.seller,terms.registration,`ИНН ${terms.taxId}`,terms.sellerAddress].map(paragraph).join('');
+  const contact = address => `<p><a href="mailto:${escape(address)}">${escape(address)}</a></p>`;
+  const content = {
+    seller:page.body+`<h2>Продавец</h2>${seller}<h2>Письменные обращения</h2>${contact(terms.supportEmail)}`,
+    offer:`<p>Выберите товары и способ получения. Перед отправкой заказа проверьте состав и итоговую стоимость.
+      После оформления сайт покажет номер заказа. Состав и статус доступны в личном кабинете.</p>
+      <h2>Оформление и доставка</h2>${paragraph(terms.orderTerms)}<h2>Оплата при получении</h2>${paragraph(terms.paymentTerms)}
+      <p><a href="/legal/seller">Продавец и контакты</a> · <a href="/legal/returns">Возврат и претензии</a></p>`,
+    returns:page.body+`<h2>Адрес и способы возврата</h2>${paragraph(terms.returnAddress)}${paragraph(terms.claimsTerms)}${contact(terms.supportEmail)}`,
+    privacy:`<h2>Оператор</h2>${seller}${contact(terms.privacyContact)}
+      <h2>Для чего обрабатываются данные</h2>
+      <ul><li>Для создания и работы кабинета используем email, хеш пароля и сведения о сеансе. Основание — исполнение договора или действия по инициативе пользователя для его заключения. Для защиты от злоупотреблений ограничиваем попытки входа на основании законного интереса оператора при соблюдении прав пользователей.</li>
+      <li>Для оформления и исполнения заказа обрабатываем имя, телефон, состав заказа, выбранный способ получения и адрес, если нужна доставка. Основание — заключение и исполнение договора.</li>
+      <li>Для ответа на заявку подбора используем контактные данные и сведения об автомобиле, которые указал клиент. Основание — действия по инициативе пользователя для заключения договора.</li>
+      <li>Для претензий, обязательного учёта и кассовых документов используем сведения, необходимые в силу закона. Корзина хранится в браузере.</li></ul>
+      <h2>Размещение и получатели</h2><p>Хранилище кабинета, заказов и заявок размещено в России.</p>${paragraph(terms.processors)}
+      <h2>Сроки хранения и права пользователя</h2>${paragraph(terms.dataRetention)}
+      <p>Чтобы запросить сведения об обработке, уточнение, блокирование или удаление данных, напишите оператору по указанному адресу.</p>
+      <p>Сайт использует защищённые сеансы для доступа к кабинету. Рекламные рассылки через сайт отсутствуют.</p>`,
+  };
+  return renderLegalPage(page,content[slug]);
+}
+
+export function renderLegalPage(page,body=page.body) {
   const nav = Object.entries(legalPages).map(([slug,entry]) =>
     `<a href="/legal/${slug}"${entry === page ? ' aria-current="page"' : ''}>${entry.title}</a>`).join('');
   return `<!doctype html>
@@ -41,5 +70,5 @@ export function renderLegalPage(page) {
 <title>${page.title} — AutoOil Premium</title><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css?v=4"></head>
 <body><header class="legal-header"><div class="wrap"><a class="plain" href="/">← Вернуться в магазин</a></div></header>
 <main class="wrap legal-page"><nav class="legal-nav" aria-label="Документы магазина">${nav}</nav>
-<article class="legal-copy"><h1>${page.title}</h1>${page.body}</article></main></body></html>`;
+<article class="legal-copy"><h1>${page.title}</h1>${body}</article></main></body></html>`;
 }

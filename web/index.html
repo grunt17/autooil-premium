@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#12161b">
   <title>AutoOil Premium — интернет-магазин автомасел</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/style.css?v=25">
-  <script type="module" src="/app.js?v=25"></script>
+  <link rel="stylesheet" href="/style.css?v=26">
+  <script type="module" src="/app.js?v=26"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -39,7 +39,7 @@
       </nav>
       <form class="search" id="search" role="search"><input type="search" id="query" aria-label="Поиск по каталогу" placeholder="Бренд, вязкость или допуск"><button aria-label="Искать"><svg><use href="#search-icon"/></svg></button></form>
       <div class="header-actions">
-        <a class="icon-button" href="/admin" target="_top" aria-label="Учётная запись" title="Учётная запись"><svg><use href="#person"/></svg></a>
+        <button type="button" class="icon-button" id="account-button" aria-label="Личный кабинет" title="Личный кабинет"><svg><use href="#person"/></svg></button>
         <button class="icon-button basket" id="basket" aria-label="Корзина"><svg><use href="#cart"/></svg><span id="cart-count">0</span></button>
         <button class="icon-button menu" id="menu-button" aria-label="Меню" aria-expanded="false"><svg><use href="#menu"/></svg></button>
       </div>
@@ -107,6 +107,10 @@
             <label>Двигатель<input name="engine" maxlength="65" placeholder="Например, 1.6 бензин"></label>
           </div>
           <label>Что нужно подобрать?<select name="category" id="consult-category" required><option value="">Выберите категорию</option></select></label>
+          <div class="form-grid" id="consult-contact" hidden>
+            <label>Имя<input name="customer" autocomplete="given-name" maxlength="90" disabled></label>
+            <label>Телефон<input name="phone" type="tel" autocomplete="tel" maxlength="30" disabled></label>
+          </div>
           <button class="button gold" type="submit">Отправить заявку <svg><use href="#arrow"/></svg></button>
           <p id="consult-note">Откроется готовое сообщение. Отправьте его в WhatsApp, чтобы магазин получил заявку.</p>
           <p class="form-status" role="status" hidden></p>
@@ -136,10 +140,9 @@
           Telegram
         </a>
         <a class="button contact-call" href="tel:+79950093945" target="_top">Позвонить</a>
-        <a class="button contact-email" href="https://mail.google.com/mail/?view=cm&amp;fs=1&amp;to=ronnikarl5%40gmail.com" target="_top">Электронная почта</a>
       </nav>
     </div>
-    <div class="wrap footer-row"><a class="logo" href="/"><span class="logo-mark"><svg><use href="#drop"/></svg></span><span><strong>AUTO<span>OIL</span></strong><small>PREMIUM</small></span></a><nav class="legal-footer" aria-label="Ссылки магазина"><a href="/legal/seller">Контакты магазина</a><a href="/legal/offer">Как заказать</a><a href="/legal/returns">Возврат и претензии</a><a href="/legal/privacy">Персональные данные</a><a href="/admin" target="_top">Управление магазином</a></nav></div></footer>
+    <div class="wrap footer-row"><a class="footer-brand" href="/"><span class="footer-mark" aria-hidden="true">S</span><strong>Автоил Премиум</strong></a><nav class="legal-footer" aria-label="Ссылки магазина"><a href="/legal/seller">Контакты магазина</a><a href="/legal/offer">Как заказать</a><a href="/legal/returns">Возврат и претензии</a><a href="/legal/privacy">Персональные данные</a><a href="/admin" target="_top">Управление магазином</a></nav></div></footer>
   <dialog id="dialog" aria-labelledby="dialog-title">
     <div class="dialog-head"><h2 id="dialog-title"></h2><button class="icon-button" id="dialog-close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
     <div id="dialog-body"></div>

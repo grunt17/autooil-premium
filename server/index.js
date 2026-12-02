@@ -1,6 +1,9 @@
 import {adminAccess,loginAdmin,logoutAdmin,saveAdminCredential} from './admin-auth.mjs';
 import assets from './assets.mjs';
 import {categories, brands, products, shipping} from './catalog.mjs';
+import {commerceEnabled,customerAuth,customerSession} from './client-auth.mjs';
+import {clientReceipts,enqueue,mailConfigured} from './mail.mjs';
+import {productionLegalPage} from './legal.mjs';
 
 const defaultMenu = [
   {label:'Каталог',href:'#catalog'},
@@ -12,7 +15,8 @@ const photoName = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const categoryCards = categories.map((category,index)=>({...category,card:index<6,art:index<6?index:null}));
 const defaultStorefront = {menu:defaultMenu,categories:categoryCards};
 const productMap = new Map(products.map(product => [product.id,product]));
-const statuses = ['new','confirmed','fulfilled','cancelled'];
+const statuses = ['new','processing','confirmed','fulfilled','cancelled'];
+const requestStatuses = ['new','processing','fulfilled','cancelled'];
 const orderIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const json = (data, status=200) => Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const fail = (message,status=400) => json({error:message},status);
@@ -147,7 +151,8 @@ async function saveListing(db,bucket,data) {
   return json({ok:true,id});
 }
 
-async function checkout(db, account, data) {
+async function checkout(env, account, data) {
+  const db = env.DB;
   if (!orderIdPattern.test(data.id || '')) return fail('Откройте корзину и повторите оформление.');
   const existing = () => bind(db,'SELECT id,total,status FROM orders WHERE id=? AND account=?',data.id,account).first();
   const previous = await existing();
@@ -155,11 +160,12 @@ async function checkout(db, account, data) {
 
   const customer = field(data.customer,90);
   const phone = field(data.phone,30);
-  const delivery = Object.hasOwn(shipping,data.delivery) ? data.delivery : null;
-  const city = delivery==='pickup' ? 'Набережные Челны' : field(data.city,90);
+  const methods = env.STORE_TERMS?.shipping || shipping;
+  const delivery = Object.hasOwn(methods,data.delivery) ? data.delivery : null;
+  const city = delivery==='pickup' ? '' : field(data.city,90);
   const address = delivery==='pickup' ? '' : field(data.address,220);
   if (customer.length < 2 || !validPhone(phone)) return fail('Проверьте имя и номер телефона.');
-  if (!delivery || !city || (delivery==='courier' && !address)) return fail('Укажите способ получения и адрес доставки.');
+  if (!delivery || (delivery==='courier' && (!city || !address))) return fail('Укажите способ получения и адрес доставки.');
   if (!Array.isArray(data.items) || data.items.length < 1 || data.items.length > 30) return fail('Добавьте товары в корзину.');
   const current = new Map((await catalog(db)).map(p => [p.id,p]));
   const seen = new Set();
@@ -175,9 +181,14 @@ async function checkout(db, account, data) {
     changes.push(seedProduct(db,p));
     changes.push(bind(db,'UPDATE products SET stock=CASE WHEN price=? AND NOT EXISTS (SELECT 1 FROM listing_details WHERE id=products.id AND visible=0) THEN stock-? ELSE -1 END WHERE id=?',p.price,count,p.id));
   }
-  const total = items.reduce((sum,item)=>sum+item.price*item.quantity,shipping[delivery].price);
+  const total = items.reduce((sum,item)=>sum+item.price*item.quantity,methods[delivery].price);
+  const now = Date.now();
+  const createdAt = new Date(now).toISOString();
   changes.push(bind(db,'INSERT INTO orders (id,account,created_at,customer,phone,city,address,delivery,payment,comment,items,total) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-    data.id,account,new Date().toISOString(),customer,phone,city,address,delivery,'on_receipt',field(data.comment,1000),JSON.stringify(items),total));
+    data.id,account,createdAt,customer,phone,city,address,delivery,'on_receipt',field(data.comment,1000),JSON.stringify(items),total));
+  changes.push(bind(db,"INSERT INTO order_history (order_id,status,changed_at) VALUES (?,'new',?)",data.id,createdAt));
+  changes.push(enqueue(db,'order',data.id,now));
+  if (clientReceipts(env)) changes.push(enqueue(db,'receipt',data.id,now));
   try {
     await db.batch(changes);
   } catch (error) {
@@ -200,72 +211,24 @@ async function updateOrder(db, id, status) {
       statements.push(bind(db,'UPDATE products SET stock=stock+? WHERE id=? AND EXISTS (SELECT 1 FROM orders WHERE id=? AND status=?)',item.quantity,item.id,id,order.status));
     }
   }
+  const changedAt = new Date().toISOString();
+  statements.push(bind(db,'INSERT INTO order_history (order_id,status,changed_at) SELECT id,?,? FROM orders WHERE id=? AND status=?',status,changedAt,id,order.status));
   statements.push(bind(db,'UPDATE orders SET status=? WHERE id=? AND status=?',status,id,order.status));
   const result = await db.batch(statements);
   if (!result.at(-1).meta.changes) return fail('Статус уже изменился. Обновите список.',409);
   return json({ok:true});
 }
 
-const orderRecipient = 'ronnikarl5@gmail.com';
-const orderEmailEnabled = env => Boolean(env.ORDER_MAIL_API_KEY?.trim() && env.ORDER_MAIL_FROM?.trim());
-const orderPrice = new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0});
-
-async function sendCartOrder(env,data) {
-  if (!orderEmailEnabled(env)) return fail('Отправка с сайта недоступна. Передайте заказ в WhatsApp.',503);
-  if (typeof data.id!=='string' || !orderIdPattern.test(data.id) || !Array.isArray(data.items) ||
-      data.items.length<1 || data.items.length>30) return fail('Проверьте состав корзины.');
-  const seen = new Set();
-  for (const line of data.items) {
-    if (!Number.isInteger(line?.id) || line.id<1 || seen.has(line.id) ||
-        !Number.isInteger(line.quantity) || line.quantity<1 || line.quantity>99 ||
-        !Number.isInteger(line.price) || line.price<1) return fail('Проверьте состав корзины.');
-    seen.add(line.id);
-  }
-
-  const current = new Map((await catalog(env.DB)).map(item=>[item.id,item]));
-  const order = data.items.map(({id,quantity,price})=>({item:current.get(id),quantity,price}));
-  if (order.some(({item,quantity,price})=>!item || quantity>item.stock || price!==item.price)) {
-    return fail('Цены или остатки изменились. Проверьте корзину и отправьте заказ снова.',409);
-  }
-
-  const window = Math.floor(Date.now()/300000);
-  const budget = await bind(env.DB,`INSERT INTO order_mail_limit (id,window,hits) VALUES (1,?,1)
-    ON CONFLICT(id) DO UPDATE SET
-      hits=CASE WHEN order_mail_limit.window=excluded.window THEN order_mail_limit.hits+1 ELSE 1 END,
-      window=excluded.window
-    WHERE order_mail_limit.window<>excluded.window OR order_mail_limit.hits<30
-    RETURNING hits`,window).first();
-  if (!budget) return json({error:'Слишком много заказов. Повторите через несколько минут или напишите в магазин.'},429);
-
-  const number = data.id.slice(0,8).toUpperCase();
-  const total = order.reduce((sum,line)=>sum+line.price*line.quantity,0);
-  const text = [
-    'Заказ №'+number+' из корзины AutoOil Premium',
-    '',
-    ...order.map(({item,quantity,price})=>`• ${item.name} · ${item.viscosity} · ${item.volume} л — ${quantity} шт. × ${orderPrice.format(price)}`),
-    '',
-    'Сумма товаров: '+orderPrice.format(total),
-    'Оплата и доставка согласуются с покупателем. Покупатель может назвать номер заказа при обращении.',
-  ].join('\n');
-  const delivery = await fetch('https://api.resend.com/emails',{
-    method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),
-    headers:{Authorization:'Bearer '+env.ORDER_MAIL_API_KEY.trim(),'Content-Type':'application/json','Idempotency-Key':'autooil-order/'+data.id},
-    body:JSON.stringify({from:env.ORDER_MAIL_FROM.trim(),to:[orderRecipient],subject:'AutoOil Premium — заказ №'+number,text}),
-  });
-  const result = await delivery.json().catch(()=>null);
-  if (!delivery.ok || typeof result?.id!=='string') {
-    console.warn('Order email rejected',delivery.status);
-    return fail('Не удалось отправить заказ. Повторите попытку или свяжитесь с магазином.',502);
-  }
-  return json({number},201);
-}
-
 const postLimits = new Map([
   ['/api/admin/login',4096], ['/api/admin/logout',1024], ['/api/admin/credential',4096],
   ['/api/admin/product',440000], ['/api/admin/storefront',16384],
   ['/api/admin/order',4096], ['/api/admin/request',4096],
+  ['/api/admin/viewed',4096], ['/api/admin/retry-mail',4096],
   ['/api/cart-order',8192], ['/api/orders',16384], ['/api/requests',8192],
 ]);
+for (const action of ['register','login','verify','recover','resend','reset','logout']) {
+  postLimits.set('/api/account/'+action,4096);
+}
 const catalogPath = '/api/catalog';
 const catalogTtlSeconds = 20;
 let catalogMemo;
@@ -344,7 +307,8 @@ async function publicCatalog(request,env,context) {
   }
 
   const [items,storefront] = await Promise.all([catalog(db),getStorefront(db)]);
-  const body = JSON.stringify({products:items,...storefront,brands:[...new Set([...brands,...items.map(p=>p.brand)])],shipping,orderEmailEnabled:orderEmailEnabled(env)});
+  const body = JSON.stringify({products:items,...storefront,brands:[...new Set([...brands,...items.map(p=>p.brand)])],
+    shipping:env.STORE_TERMS?.shipping || shipping,commerceEnabled:commerceEnabled(env)});
   if (fresh) return catalogResponse(body,'bypass');
   if (revision!==catalogRevision) return catalogResponse(body,'miss');
   catalogMemo = {url:key.url,body,expiresAt:Date.now()+catalogTtlSeconds*1000};
@@ -359,15 +323,55 @@ async function invalidateCatalog(request) {
   await globalThis.caches?.default?.delete(catalogCacheKey(request)).catch(()=>{});
 }
 
+async function adminRecords(env,params) {
+  const isRequest = params.get('tab')==='requests';
+  const table = isRequest ? 'requests' : 'orders';
+  const kind = isRequest ? 'request' : 'order';
+  const db = env.DB;
+  const id = params.get('id');
+  const select = `SELECT r.*, m.state AS mail_state,m.last_error AS mail_error, m.attempts AS mail_attempts
+    FROM ${table} r LEFT JOIN mail_outbox m ON m.id='${kind}/' || r.id`;
+  if (id!==null) {
+    const record = orderIdPattern.test(id) && await bind(db,select+' WHERE r.id=?',id).first();
+    if (!record) return fail('Запись не найдена.',404);
+    if (!isRequest) {
+      const {results} = await bind(db,'SELECT status,changed_at FROM order_history WHERE order_id=? ORDER BY id',id).all();
+      record.history = results.length ? results : [{status:'new',changed_at:record.created_at}];
+    }
+    return json(record);
+  }
+  const where = [];
+  const values = [];
+  const group = params.get('group');
+  if (group==='new') where.push("r.status='new'");
+  if (group==='active') where.push("r.status IN ('processing','confirmed')");
+  if (group==='archived') where.push("r.status IN ('fulfilled','cancelled')");
+  const status = params.get('status');
+  if ((isRequest ? requestStatuses : statuses).includes(status)) { where.push('r.status=?'); values.push(status); }
+  for (const [key,operator,time] of [['from','>=','T00:00:00+03:00'],['to','<=','T23:59:59.999+03:00']]) {
+    const value = params.get(key);
+    if (value && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value+time))) {
+      where.push('r.created_at'+operator+'?');
+      values.push(new Date(value+time).toISOString());
+    }
+  }
+  const search = field(params.get('q'),100);
+  if (search) {
+    where.push("(instr(lower(r.id),lower(?))>0 OR instr(r.phone,?)>0 OR instr(r.customer,?)>0)");
+    values.push(search.replace(/^№\s*/,'').toLowerCase(),search,search);
+  }
+  const page = Math.min(100000,Math.max(1,Number.parseInt(params.get('page'),10) || 1));
+  const {results} = await bind(db,select+(where.length ? ' WHERE '+where.join(' AND ') : '')+
+    ' ORDER BY r.created_at DESC,r.id DESC LIMIT 26 OFFSET ?',...values,(page-1)*25).all();
+  return json({records:results.slice(0,25),more:results.length>25,page});
+}
+
 async function api(request, env, path, context) {
   const db = env.DB;
   const method = request.method;
-  // The hosted preview has no verified Russian data region. Only the local QA
-  // adapter supplies the typed flag for synthetic fixtures.
-  if (env.LOCAL_DEMO!==true && method==='POST' && (path==='/api/orders' || path==='/api/requests')) {
+  if (!commerceEnabled(env) && (path==='/api/orders' || path==='/api/requests')) {
     return fail('Приём заказов и заявок пока закрыт.',403);
   }
-  const account = request.headers.get('oai-authenticated-user-id');
   const isAdmin=path.startsWith('/api/admin/');
   const isLogin=method==='POST' && path==='/api/admin/login';
   const isLogout=method==='POST' && path==='/api/admin/logout';
@@ -388,38 +392,80 @@ async function api(request, env, path, context) {
     return access==='owner' ? saveAdminCredential(env,data) : fail('Для смены пароля войдите через аккаунт владельца в ChatGPT.',403);
   }
   if (method==='GET' && path===catalogPath) return publicCatalog(request,env,context);
-  if (method==='POST' && path==='/api/cart-order') return sendCartOrder(env,data);
-  if (path==='/api/orders') {
-    if (!account) return fail('Войдите в аккаунт, чтобы оформлять и просматривать заказы.',401);
-    if (method==='POST') return checkout(db,account,data);
+  if (path.startsWith('/api/account/')) return customerAuth(request,env,path.slice('/api/account/'.length),data);
+  if (method==='POST' && path==='/api/cart-order') {
+    return fail('Откройте корзину, чтобы выбрать доступный способ оформления.',410);
+  }
+  if (path==='/api/orders' || path==='/api/requests') {
+    const account = await customerSession(request,env);
+    if (!account) return fail('Войдите в личный кабинет.',401);
+    const id = new URL(request.url).searchParams.get('id');
+    const isOrder = path==='/api/orders';
+    const table = isOrder ? 'orders' : 'requests';
+    const fields = isOrder ? 'id,created_at,status,delivery,items,total' : 'id,created_at,status,category,comment';
     if (method==='GET') {
-      const {results} = await bind(db,'SELECT id,created_at,status,delivery,items,total FROM orders WHERE account=? ORDER BY created_at DESC LIMIT 100',account).all();
+      if (id!==null) {
+        const row = orderIdPattern.test(id) && await bind(db,`SELECT ${fields} FROM ${table} WHERE id=? AND account=?`,id,account.id).first();
+        return row ? json(row) : fail('Запись не найдена.',404);
+      }
+      const {results} = await bind(db,`SELECT ${fields} FROM ${table} WHERE account=? ORDER BY created_at DESC LIMIT 100`,account.id).all();
       return json(results);
     }
-  }
-  if (method==='POST' && path==='/api/requests') {
-    const customer = field(data.customer,90);
-    const phone = field(data.phone,30);
-    const category = field(data.category,30);
-    if (!orderIdPattern.test(data.id || '') || customer.length < 2 || !validPhone(phone) || !categories.some(c=>c.id===category)) return fail('Проверьте имя, телефон и категорию.');
-    await bind(db,'INSERT OR IGNORE INTO requests (id,created_at,customer,phone,category,comment) VALUES (?,?,?,?,?,?)',data.id,new Date().toISOString(),customer,phone,category,field(data.comment,1000)).run();
-    return json({id:data.id},201);
+    if (method==='POST' && isOrder) return checkout(env,account.id,data);
+    if (method==='POST') {
+      const customer = field(data.customer,90);
+      const phone = field(data.phone,30);
+      const category = field(data.category,30);
+      const vehicle = field(data.vehicle,100);
+      if (!orderIdPattern.test(data.id || '') || customer.length<2 || !validPhone(phone) || !vehicle ||
+          !(await getStorefront(db)).categories.some(c=>c.id===category)) return fail('Проверьте имя, телефон, автомобиль и категорию.');
+      const description = [vehicle,field(data.year,4),field(data.engine,65)].filter(Boolean).join(' · ');
+      const now = Date.now();
+      try {
+        await db.batch([
+          bind(db,'INSERT INTO requests (id,account,created_at,customer,phone,category,comment) VALUES (?,?,?,?,?,?,?)',
+            data.id,account.id,new Date(now).toISOString(),customer,phone,category,description),
+          enqueue(db,'request',data.id,now),
+        ]);
+      } catch (cause) {
+        const previous = await bind(db,'SELECT id FROM requests WHERE id=? AND account=?',data.id,account.id).first();
+        if (previous) return json(previous);
+        if (/unique|constraint/i.test(String(cause))) return fail('Обновите форму и повторите отправку.',409);
+        throw cause;
+      }
+      return json({id:data.id},201);
+    }
   }
   if (path.startsWith('/api/admin/')) {
     if (method==='GET' && path==='/api/admin/data') {
-      const [orders,requests,items,storefront] = await Promise.all([
-        db.prepare('SELECT id,created_at,status,customer,phone,city,address,delivery,comment,items,total FROM orders ORDER BY created_at DESC LIMIT 100').all(),
-        db.prepare('SELECT * FROM requests ORDER BY created_at DESC LIMIT 100').all(),
-        catalog(db,true),
-        getStorefront(db),
-      ]);
+      const [items,storefront] = await Promise.all([catalog(db,true),getStorefront(db)]);
       const credential=access==='owner' ? await db.prepare('SELECT username FROM admin_credential WHERE id=1').first() : null;
-      return json({orders:orders.results,requests:requests.results,products:items,storefront,access,adminUsername:credential?.username});
+      return json({products:items,storefront,access,
+        commerceEnabled:commerceEnabled(env),mailConfigured:mailConfigured(env),adminUsername:credential?.username});
+    }
+    if (method==='GET' && path==='/api/admin/records') {
+      return adminRecords(env,new URL(request.url).searchParams);
+    }
+    if (method==='POST' && ['/api/admin/viewed','/api/admin/retry-mail'].includes(path) &&
+        orderIdPattern.test(data.id || '') && ['orders','requests'].includes(data.tab)) {
+      if (!commerceEnabled(env)) return fail('Обработка заказов и заявок пока закрыта.',403);
+      if (path.endsWith('/viewed')) {
+        await bind(db,`UPDATE ${data.tab} SET viewed_at=COALESCE(viewed_at,?) WHERE id=?`,new Date().toISOString(),data.id).run();
+        return json({ok:true});
+      }
+      const key = (data.tab==='orders'?'order/':'request/')+data.id;
+      const result = await bind(db,`UPDATE mail_outbox SET state='pending',attempts=0,next_at=?,last_error=NULL
+        WHERE id=? AND state='error' AND lease_until<=?`,Date.now(),key,Date.now()).run();
+      return result.meta.changes ? json({ok:true}) : fail('Задача уже обрабатывается или отсутствует.',409);
     }
     if (method==='POST' && path==='/api/admin/product') return saveListing(db,env.BUCKET,data);
     if (method==='POST' && path==='/api/admin/storefront') return saveStorefront(db,data);
-    if (method==='POST' && path==='/api/admin/order' && orderIdPattern.test(data.id || '') && statuses.includes(data.status) && data.status!=='new') return updateOrder(db,data.id,data.status);
-    if (method==='POST' && path==='/api/admin/request' && orderIdPattern.test(data.id || '') && ['new','fulfilled'].includes(data.status)) {
+    if (method==='POST' && path==='/api/admin/order' && orderIdPattern.test(data.id || '') && statuses.includes(data.status) && data.status!=='new') {
+      if (!commerceEnabled(env)) return fail('Обработка заказов пока закрыта.',403);
+      return updateOrder(db,data.id,data.status);
+    }
+    if (method==='POST' && path==='/api/admin/request' && orderIdPattern.test(data.id || '') && requestStatuses.includes(data.status)) {
+      if (!commerceEnabled(env)) return fail('Обработка заявок пока закрыта.',403);
       const result = await bind(db,'UPDATE requests SET status=? WHERE id=?',data.status,data.id).run();
       return result.meta.changes ? json({ok:true}) : fail('Заявка не найдена.',404);
     }
@@ -456,7 +502,7 @@ export default {
       let response;
       try {
         response = await api(request,env,path,context);
-        if (response.ok && request.method==='POST' && (path==='/api/admin/product' || path==='/api/admin/storefront')) {
+        if (response.ok && request.method==='POST' && ['/api/admin/product','/api/admin/storefront','/api/orders','/api/admin/order'].includes(path)) {
           await invalidateCatalog(request);
         }
       } catch (error) {
@@ -464,10 +510,17 @@ export default {
         response = fail('Сервис временно недоступен. Повторите попытку.',503);
       }
       response.headers.set('X-Content-Type-Options','nosniff');
-      if (isAdminApi) response.headers.set('X-Robots-Tag',privateRoutes['X-Robots-Tag']);
+      if (isAdminApi || path.startsWith('/api/account/')) response.headers.set('X-Robots-Tag',privateRoutes['X-Robots-Tag']);
       return response;
     }
     if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
+    if (path.startsWith('/legal/') && commerceEnabled(env) && env.RUSSIAN_BACKEND===true && env.STORE_TERMS) {
+      const legal = productionLegalPage(path.slice('/legal/'.length),env.STORE_TERMS);
+      if (legal) return new Response(request.method==='HEAD'?null:legal,{headers:{
+        'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':contentPolicy,'X-Content-Type-Options':'nosniff',
+        'Cache-Control':'no-cache','Referrer-Policy':'same-origin',
+      }});
+    }
     if (path.startsWith('/media/')) {
       const key=path.slice('/media/'.length);
       if (!photoName.test(key)) return new Response(null,{status:404});
@@ -483,15 +536,16 @@ export default {
       }
     }
     const isAdminPage = path==='/admin' || path==='/admin/';
-    const asset = assets[isAdminPage ? '/' : path];
+    const isAccountPage = path==='/account' || path==='/account/';
+    const asset = assets[isAdminPage || isAccountPage ? '/' : path];
     if (!asset) return new Response('Страница не найдена',{status:404});
     const [type,content,etag] = asset;
     const headers = {'Content-Type':type,'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin',
-      'Content-Security-Policy':isAdminPage ? contentPolicy+"; frame-ancestors 'none'" : contentPolicy,
+      'Content-Security-Policy':isAdminPage || isAccountPage ? contentPolicy+"; frame-ancestors 'none'" : contentPolicy,
       'Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=()',
       'Cache-Control':(type.startsWith('image/') || type==='video/mp4') ? 'public, max-age=3600' : 'no-cache',
-      ...(isAdminPage ? {...privateRoutes,'X-Frame-Options':'DENY'} : {ETag:etag})};
-    if (!isAdminPage && request.headers.get('If-None-Match')?.split(',').some(tag=>['*',etag].includes(tag.trim().replace(/^W\//,'')))) {
+      ...(isAdminPage || isAccountPage ? {...privateRoutes,'X-Frame-Options':'DENY'} : {ETag:etag})};
+    if (!isAdminPage && !isAccountPage && request.headers.get('If-None-Match')?.split(',').some(tag=>['*',etag].includes(tag.trim().replace(/^W\//,'')))) {
       return new Response(null,{status:304,headers});
     }
     if (type==='video/mp4') return videoResponse(request,content,headers,etag);
