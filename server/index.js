@@ -17,6 +17,7 @@ const defaultStorefront = {menu:defaultMenu,categories:categoryCards};
 const productMap = new Map(products.map(product => [product.id,product]));
 const statuses = ['new','processing','confirmed','fulfilled','cancelled'];
 const requestStatuses = ['new','processing','fulfilled','cancelled'];
+const demoAccount = 'store-demo';
 const orderIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const json = (data, status=200) => Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const fail = (message,status=400) => json({error:message},status);
@@ -225,6 +226,7 @@ const postLimits = new Map([
   ['/api/admin/order',4096], ['/api/admin/request',4096],
   ['/api/admin/viewed',4096], ['/api/admin/retry-mail',4096],
   ['/api/cart-order',8192], ['/api/orders',16384], ['/api/requests',8192],
+  ['/api/demo-request',2048],
 ]);
 for (const action of ['register','login','verify','recover','resend','reset','logout']) {
   postLimits.set('/api/account/'+action,4096);
@@ -308,7 +310,7 @@ async function publicCatalog(request,env,context) {
 
   const [items,storefront] = await Promise.all([catalog(db),getStorefront(db)]);
   const body = JSON.stringify({products:items,...storefront,brands:[...new Set([...brands,...items.map(p=>p.brand)])],
-    shipping:env.STORE_TERMS?.shipping || shipping,commerceEnabled:commerceEnabled(env)});
+    shipping:env.STORE_TERMS?.shipping || shipping,commerceEnabled:commerceEnabled(env),demoEnabled:env.RUSSIAN_BACKEND!==true});
   if (fresh) return catalogResponse(body,'bypass');
   if (revision!==catalogRevision) return catalogResponse(body,'miss');
   catalogMemo = {url:key.url,body,expiresAt:Date.now()+catalogTtlSeconds*1000};
@@ -342,6 +344,10 @@ async function adminRecords(env,params) {
   }
   const where = [];
   const values = [];
+  if (isRequest && params.get('demo')==='1') {
+    where.push('r.account=?');
+    values.push(demoAccount);
+  }
   const group = params.get('group');
   if (group==='new') where.push("r.status='new'");
   if (group==='active') where.push("r.status IN ('processing','confirmed')");
@@ -364,6 +370,26 @@ async function adminRecords(env,params) {
   const {results} = await bind(db,select+(where.length ? ' WHERE '+where.join(' AND ') : '')+
     ' ORDER BY r.created_at DESC,r.id DESC LIMIT 26 OFFSET ?',...values,(page-1)*25).all();
   return json({records:results.slice(0,25),more:results.length>25,page});
+}
+
+async function submitDemoRequest(db,data) {
+  const {id,category} = data;
+  if (typeof id!=='string' || !orderIdPattern.test(id) || typeof category!=='string' ||
+      !(await getStorefront(db)).categories.some(item=>item.id===category)) {
+    return fail('Выберите категорию для демонстрационной заявки.');
+  }
+  const number = id.toLowerCase();
+  const find = () => bind(db,'SELECT id FROM requests WHERE id=? AND account=?',number,demoAccount).first();
+  if (await find()) return json({id:number});
+  const budget = await bind(db,`INSERT INTO customer_rate (scope,bucket,window,hits) VALUES ('demo-request','global',?,1)
+    ON CONFLICT(scope,bucket) DO UPDATE SET hits=CASE WHEN window=excluded.window THEN hits+1 ELSE 1 END,window=excluded.window
+    WHERE window<>excluded.window OR hits<20 RETURNING hits`,Math.floor(Date.now()/600000)).first();
+  if (!budget) return fail('Лимит демонстрационных заявок исчерпан. Попробуйте через несколько минут.',429);
+  const result = await bind(db,`INSERT INTO requests (id,account,created_at,customer,phone,category,comment)
+    VALUES (?,?,?,'Демо-клиент','',?,'Учебный пример подбора масла') ON CONFLICT(id) DO NOTHING`,
+    number,demoAccount,new Date().toISOString(),category).run();
+  if (result.meta.changes) return json({id:number},201);
+  return await find() ? json({id:number}) : fail('Создайте новый демонстрационный пример.',409);
 }
 
 async function api(request, env, path, context) {
@@ -392,6 +418,7 @@ async function api(request, env, path, context) {
     return access==='owner' ? saveAdminCredential(env,data) : fail('Для смены пароля войдите через аккаунт владельца в ChatGPT.',403);
   }
   if (method==='GET' && path===catalogPath) return publicCatalog(request,env,context);
+  if (method==='POST' && path==='/api/demo-request' && env.RUSSIAN_BACKEND!==true) return submitDemoRequest(db,data);
   if (path.startsWith('/api/account/')) return customerAuth(request,env,path.slice('/api/account/'.length),data);
   if (method==='POST' && path==='/api/cart-order') {
     return fail('Откройте корзину, чтобы выбрать доступный способ оформления.',410);
@@ -448,11 +475,11 @@ async function api(request, env, path, context) {
     }
     if (method==='POST' && ['/api/admin/viewed','/api/admin/retry-mail'].includes(path) &&
         orderIdPattern.test(data.id || '') && ['orders','requests'].includes(data.tab)) {
-      if (!commerceEnabled(env)) return fail('Обработка заказов и заявок пока закрыта.',403);
       if (path.endsWith('/viewed')) {
         await bind(db,`UPDATE ${data.tab} SET viewed_at=COALESCE(viewed_at,?) WHERE id=?`,new Date().toISOString(),data.id).run();
         return json({ok:true});
       }
+      if (!commerceEnabled(env)) return fail('Почтовая очередь пока недоступна.',403);
       const key = (data.tab==='orders'?'order/':'request/')+data.id;
       const result = await bind(db,`UPDATE mail_outbox SET state='pending',attempts=0,next_at=?,last_error=NULL
         WHERE id=? AND state='error' AND lease_until<=?`,Date.now(),key,Date.now()).run();
@@ -461,11 +488,9 @@ async function api(request, env, path, context) {
     if (method==='POST' && path==='/api/admin/product') return saveListing(db,env.BUCKET,data);
     if (method==='POST' && path==='/api/admin/storefront') return saveStorefront(db,data);
     if (method==='POST' && path==='/api/admin/order' && orderIdPattern.test(data.id || '') && statuses.includes(data.status) && data.status!=='new') {
-      if (!commerceEnabled(env)) return fail('Обработка заказов пока закрыта.',403);
       return updateOrder(db,data.id,data.status);
     }
     if (method==='POST' && path==='/api/admin/request' && orderIdPattern.test(data.id || '') && requestStatuses.includes(data.status)) {
-      if (!commerceEnabled(env)) return fail('Обработка заявок пока закрыта.',403);
       const result = await bind(db,'UPDATE requests SET status=? WHERE id=?',data.status,data.id).run();
       return result.meta.changes ? json({ok:true}) : fail('Заявка не найдена.',404);
     }

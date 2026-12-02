@@ -188,6 +188,30 @@ test('protected routes, bounded JSON and storefront-only mode', async () => {
   assert.equal((await call('/assets/hero.webp',{headers:{'If-None-Match':'W/'+asset.headers.get('ETag')}})).status,304);
 });
 
+test('a storefront demo request stores only a sample and an administrator can process it', async () => {
+  const {categories} = await (await call('/api/catalog?fresh=1')).json();
+  const id = crypto.randomUUID();
+  const payload = {id,category:categories[0].id,customer:'DO NOT STORE',phone:'1234567890',vehicle:'DO NOT STORE'};
+  assert.equal((await post('/api/demo-request',payload,{Origin:'https://elsewhere.test'})).status,403);
+  assert.equal((await post('/api/demo-request',payload,{}, {...env,RUSSIAN_BACKEND:true})).status,404);
+  assert.equal((await post('/api/demo-request',payload)).status,201);
+  assert.equal((await post('/api/demo-request',payload)).status,200);
+  assert.equal((await call('/api/admin/records?tab=requests&demo=1')).status,401);
+  assert.equal((await post('/api/admin/request',{id,status:'processing'})).status,401);
+  const list = await (await call('/api/admin/records?tab=requests&demo=1',{headers:service})).json();
+  assert.equal(list.records.length,1);
+  const record = list.records[0];
+  assert.equal(record.id,id);
+  assert.equal(record.status,'new');
+  assert.equal(record.phone,'');
+  assert.ok(!JSON.stringify(record).includes('DO NOT STORE'));
+  assert.equal((await post('/api/admin/viewed',{tab:'requests',id},trustedOwner)).status,200);
+  assert.equal((await post('/api/admin/request',{id,status:'processing'},trustedOwner)).status,200);
+  const detail = await (await call('/api/admin/records?tab=requests&id='+id,{headers:service})).json();
+  assert.equal(detail.status,'processing');
+  assert.ok(detail.viewed_at);
+});
+
 test('password sign-in, session revocation, and throttling', async () => {
   const credential = {username:'owner-test',password:'Only for the test 123!'};
   assert.equal((await post('/api/admin/credential',credential,trustedOwner)).status,200);

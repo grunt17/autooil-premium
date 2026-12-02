@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#12161b">
   <title>AutoOil Premium — интернет-магазин автомасел</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/style.css?v=26">
-  <script type="module" src="/app.js?v=26"></script>
+  <link rel="stylesheet" href="/style.css?v=27">
+  <script type="module" src="/app.js?v=27"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -111,8 +111,11 @@
             <label>Имя<input name="customer" autocomplete="given-name" maxlength="90" disabled></label>
             <label>Телефон<input name="phone" type="tel" autocomplete="tel" maxlength="30" disabled></label>
           </div>
-          <button class="button gold" type="submit">Отправить заявку <svg><use href="#arrow"/></svg></button>
-          <p id="consult-note">Откроется готовое сообщение. Отправьте его в WhatsApp, чтобы магазин получил заявку.</p>
+          <button class="button gold" type="submit" id="consult-submit">Отправить в WhatsApp</button>
+          <button class="button outline" type="button" data-action="save-consult">Сохранить черновик</button>
+          <button class="button outline" type="button" id="demo-request-button" data-action="demo-request">Создать демо-заявку</button>
+          <a id="demo-request-whatsapp" href="https://wa.me/79950093945" target="_top" hidden>Открыть демо-заявку в WhatsApp</a>
+          <p id="consult-note">Заявка поступит магазину после отправки сообщения в WhatsApp.</p>
           <p class="form-status" role="status" hidden></p>
         </form>
       </div>

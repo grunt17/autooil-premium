@@ -14,7 +14,7 @@ let cart = {};
 let loaded = false;
 let showAll = false;
 let toastTimer;
-let adminTab = 'products';
+let adminTab = 'requests';
 let photoDraft;
 let adminData;
 let records = {records:[],page:1};
@@ -29,8 +29,8 @@ function readLocal(key,fallback) {
   catch { return fallback; }
 }
 function setLocal(key,value) {
-  try { localStorage.setItem(key,JSON.stringify(value)); }
-  catch {}
+  try { localStorage.setItem(key,JSON.stringify(value)); return true; }
+  catch { return false; }
 }
 function readCart() {
   const saved=readLocal('autooil-cart',{});
@@ -140,7 +140,9 @@ async function loadCatalog(fresh=false) {
     $('consult-contact').hidden=false;
     for (const input of $('consult-contact').querySelectorAll('input')) { input.disabled=false; input.required=true; }
     $('consult-note').textContent='Ответим по указанному телефону. Заявка появится в личном кабинете.';
+    $('consult-submit').textContent='Отправить заявку';
   }
+  $('demo-request-button').hidden=!catalog.demoEnabled;
   if (catalog.menu) $('nav').innerHTML=catalog.menu.map(item=>`<a href="${escape(item.href)}">${escape(item.label)}</a>`).join('');
   if (!loaded) renderFilters();
   loaded = true;
@@ -316,14 +318,13 @@ function showAccountForm(action,notice='') {
 }
 
 async function openAccount() {
-  const {customer,enabled} = await api('account/session');
+  const {customer,enabled} = await api('account/session').catch(()=>{
+    if (catalog.commerceEnabled) throw new Error('Вход временно недоступен. Попробуйте ещё раз.');
+    return {customer:null,enabled:false};
+  });
   sessionCustomer = customer;
-  if (!enabled) {
-    modal('Личный кабинет','<p>Регистрация и вход пока недоступны. Корзина и контакты магазина доступны на витрине.</p><div class="actions"><button type="button" class="button gold" data-action="cart">Открыть корзину</button></div>','account');
-    return;
-  }
   if (!customer) {
-    modal('Личный кабинет','<div class="actions"><button class="button gold" data-account-form="login">Войти</button><button class="button outline" data-account-form="register">Зарегистрироваться</button></div>','account');
+    showLocalAccount(enabled);
     return;
   }
   if (accountReturn==='checkout') { accountReturn=''; await openCheckout(); return; }
@@ -346,6 +347,81 @@ async function openAccount() {
     <button class="button outline" data-action="cart">Корзина</button></div>
     <h3>Заказы</h3><div class="account-order-list">${orderCards||'<p>Заказов пока нет.</p>'}</div>
     <h3>Заявки на подбор масла</h3><div class="account-order-list">${requestCards||'<p>Заявок пока нет.</p>'}</div></div>`,'account');
+}
+
+const draftKey = 'autooil-consult-draft';
+const demoRequestKey = 'autooil-demo-receipt';
+const draftFields = {vehicle:100,year:4,engine:65,category:30};
+
+function consultDraft() {
+  const stored = readLocal(draftKey,{});
+  return Object.fromEntries(Object.entries(draftFields).map(([field,max])=>[
+    field,typeof stored?.[field]==='string' ? stored[field].slice(0,max) : '',
+  ]));
+}
+
+function saveConsultDraft() {
+  const form = $('consult-form');
+  const draft = Object.fromEntries(Object.entries(draftFields).map(([field,max])=>[
+    field,form.elements[field].value.trim().slice(0,max),
+  ]));
+  if (!draft.vehicle) { formStatus(form,'Укажите марку и модель, чтобы сохранить черновик.',true); return; }
+  if (!setLocal(draftKey,draft)) { formStatus(form,'Браузер не разрешил сохранить черновик.',true); return; }
+  formStatus(form,'Черновик сохранён в кабинете на этом устройстве.');
+}
+
+function showLocalAccount(enabled) {
+  const draft = consultDraft();
+  const demo = readLocal(demoRequestKey,null);
+  const count = Object.values(cart).reduce((sum,quantity)=>sum+quantity,0);
+  modal('Кабинет покупателя',`<div class="stack">
+    <p>Корзина и черновик подбора хранятся в этом браузере.</p>
+    ${enabled?`<div class="account-links"><button class="button gold" data-account-form="login">Войти</button>
+      <button class="button outline" data-account-form="register">Зарегистрироваться</button></div>`:''}
+    <article class="record"><h3>Моя корзина</h3><p>${count?'Товаров в корзине: '+count:'Корзина пуста.'}</p>
+      <div class="actions"><button type="button" class="button outline" data-action="cart">Открыть корзину</button></div></article>
+    <article class="record"><h3>Подбор масла</h3>
+      ${draft.vehicle?`<p>${escape([draft.vehicle,draft.year,draft.engine].filter(Boolean).join(' · '))}</p><p>Черновик. Ожидает отправки.</p>`:'<p>Черновиков пока нет.</p>'}
+      <div class="actions"><button type="button" class="button outline" data-action="open-consult">${draft.vehicle?'Продолжить подбор':'Подобрать масло'}</button>
+      ${draft.vehicle?'<button type="button" class="plain" data-action="discard-consult">Удалить черновик</button>':''}</div></article>
+    ${demo?.id?`<article class="record"><h3>Демонстрационная заявка</h3><p class="record-code">${fullNumber(demo.id)}</p>
+      <p>Пример сохранён для просмотра администратором.</p></article>`:''}
+    ${enabled?'':'<p>Для связи и отправки заявки используйте контакты магазина.</p>'}
+  </div>`,'account');
+}
+
+async function createDemoRequest(button) {
+  const form = $('consult-form');
+  const category = form.elements.category.value;
+  if (!category) {
+    formStatus(form,'Выберите категорию для демонстрационной заявки.',true);
+    form.elements.category.focus();
+    return;
+  }
+  button.disabled=true;
+  try {
+    const data = {category};
+    const id = await submissionAttempt('demo',data);
+    const result = await api('demo-request',{...data,id});
+    setLocal(demoRequestKey,{id:result.id});
+    clearAttempt('demo',id);
+    const link = $('demo-request-whatsapp');
+    const categoryName = catalog.categories.find(item=>item.id===category)?.name || 'Подбор масла';
+    link.href=whatsappUrl(`Демонстрационная заявка «Автоил Премиум»\nНомер: ${result.id.toUpperCase()}\nКатегория: ${categoryName}`);
+    link.hidden=false;
+    formStatus(form,'Демо-заявка создана в кабинете администратора.');
+  } catch (error) { formStatus(form,error.message,true); }
+  finally { button.disabled=false; }
+}
+
+async function openConsultDraft() {
+  if (!loaded) await loadCatalog();
+  const draft = consultDraft();
+  const form = $('consult-form');
+  if (draft.vehicle) for (const [field,value] of Object.entries(draft)) form.elements[field].value=value;
+  $('dialog').close();
+  form.scrollIntoView({block:'center'});
+  form.elements.vehicle.focus({preventScroll:true});
 }
 
 async function submitAccount(form) {
@@ -477,7 +553,10 @@ function itemList(order) {
   return '<ul>'+JSON.parse(order.items).map(i=>`<li>${displayName(i)} · ${i.volume} л × ${i.quantity} · ${money(i.price*i.quantity)}</li>`).join('')+'</ul>';
 }
 function adminLogin() {
-  $('admin').innerHTML=`<div class="section-head"><div><h2>Вход в админку</h2><p>AutoOil Premium</p></div><a class="plain" href="/">В магазин ${icon('arrow')}</a></div>
+  const ownerSignIn = location.protocol==='https:'
+    ? `<p class="checkout-note">Владелец магазина может войти через свой аккаунт ChatGPT и настроить пароль.</p>
+      <a class="button outline" href="/signin-with-chatgpt?return_to=${escape(encodeURIComponent(location.pathname+location.search))}" target="_top">Войти как владелец через ChatGPT</a>` : '';
+  $('admin').innerHTML=`<div class="section-head"><div><h2>Вход для администратора</h2><p>Автоил Премиум</p></div><a class="plain" href="/">В магазин ${icon('arrow')}</a></div>
     <div class="record admin-signin">
       <form class="stack" id="admin-login" method="post" action="/api/admin/login">
         <label>Логин<input name="username" required maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
@@ -485,8 +564,7 @@ function adminLogin() {
         <button type="submit" class="button gold">Войти</button>
         <p class="form-status" role="status" hidden></p>
       </form>
-      <p class="checkout-note">Чтобы задать или восстановить пароль, войдите через аккаунт владельца.</p>
-      <a class="button outline" href="/signin-with-chatgpt?return_to=%2Fadmin" target="_top">Войти через ChatGPT</a>
+      ${ownerSignIn}
     </div>`;
 }
 
@@ -502,7 +580,7 @@ function credentialEditor() {
 }
 function showAdmin() {
   const {products,access} = adminData;
-  const tabs = [['orders','Заказы'],['requests','Заявки'],['products','Товары и цены'],['menu','Меню и категории'],['launch','Запуск продаж']];
+  const tabs = [['requests','Заявки'],['orders','Заказы'],['products','Товары и цены'],['menu','Меню и категории'],['launch','Запуск продаж']];
   if (access==='owner') tabs.push(['security','Вход и пароль']);
   const launch = () => `<article class="record legal-copy">
     <h3>Перед открытием продаж</h3>
@@ -521,7 +599,10 @@ function showAdmin() {
     <span>${money(p.price)}</span><span>${p.stock} шт.</span><span class="stock ${p.visible?'':'out'}">${p.visible?'На витрине':'Скрыт'}</span>
     <button class="button outline" data-edit-product="${p.id}">Редактировать</button></article>`).join('');
   const content = {orders:showRecords,requests:showRecords,products:productsList,menu:storefrontEditor,security:credentialEditor,launch}[adminTab]();
-  $('admin').innerHTML=`<div class="section-head"><h2>Управление магазином</h2><div class="admin-actions">${access==='password'?'<button class="button outline" data-action="admin-logout">Выйти</button>':''}<a class="plain" href="/">В магазин ${icon('arrow')}</a></div></div>
+  const signOut = access==='owner'
+    ? '<a class="button outline" href="/signout-with-chatgpt?return_to=%2Fadmin" target="_top">Выйти</a>'
+    : '<button class="button outline" data-action="admin-logout">Выйти</button>';
+  $('admin').innerHTML=`<div class="section-head"><div><h2>Кабинет администратора</h2><p>Управление магазином</p></div><div class="admin-actions">${signOut}<a class="plain" href="/">В магазин ${icon('arrow')}</a></div></div>
     <div class="tabs">${tabs.map(([name,label])=>`<button class="button outline ${adminTab===name?'current':''}" data-tab="${name}">${label}</button>`).join('')}<button class="button outline" data-action="refresh-admin">Обновить</button></div>
     ${content || '<p class="empty">Пока записей нет.</p>'}`;
 }
@@ -531,7 +612,7 @@ function showRecords() {
   const labels = isOrder ? statusNames : requestStatusNames;
   const mailStatus = record => ({pending:'Ожидает',sent:'Отправлено сервисом',error:'Ошибка'})[record.mail_state] || 'Задача отсутствует';
   const back = '<button class="button outline" data-action="record-list">Вернуться к списку</button>';
-  const closed = adminData.commerceEnabled ? '' : '<p class="empty">Приём и изменение записей пока закрыты.</p>';
+  const closed = adminData.commerceEnabled ? '' : '<p class="record-note">Демо-заявки с витрины появляются здесь. Сообщения покупателей поступают в WhatsApp магазина.</p>';
   if (recordsError) return `<p class="empty">${escape(recordsError)}</p>${back}`;
   if (selectedRecord) {
     const r = selectedRecord;
@@ -549,10 +630,10 @@ function showRecords() {
     return `${closed}${back}<article class="record">
       <h3 class="record-code">${fullNumber(r.id)} · ${escape(labels[r.status])}</h3>
       <p>${date(r.created_at)} (Москва)</p>
-      <p>${escape(r.customer)} · <a href="tel:${escape(r.phone.replace(/[^+\d]/g,''))}">${escape(r.phone)}</a></p>
+      <p>${escape(r.customer)}${r.phone?` · <a href="tel:${escape(r.phone.replace(/[^+\d]/g,''))}">${escape(r.phone)}</a>`:''}</p>
       ${r.comment?`<p>${escape(r.comment)}</p>`:''}${content}
       <p>Уведомление · ${mailStatus(r)}${r.mail_attempts ? ' · попыток '+r.mail_attempts : ''}</p>
-      ${adminData.commerceEnabled?`<div class="actions">${operations}${r.mail_state==='error' ? `<button class="button outline" data-retry-mail="${id}">Повторить отправку</button>` : ''}</div>`:''}
+      <div class="actions">${operations}${adminData.commerceEnabled && r.mail_state==='error' ? `<button class="button outline" data-retry-mail="${id}">Повторить отправку</button>` : ''}</div>
     </article>`;
   }
   const groupOptions = [['new','Новые'],['active','Актуальные'],['archived','Архив']];
@@ -566,6 +647,7 @@ function showRecords() {
     <label>Поиск<input name="q" maxlength="100" placeholder="Номер, имя или телефон" value="${escape(adminFilters.q)}"></label>
     <label>Раздел<select name="group">${options('group',[['','Все'],...groupOptions])}</select></label>
     <label>Статус<select name="status">${options('status',[['','Все'],...Object.entries(labels)])}</select></label>
+    ${isOrder?'':`<label>Источник<select name="demo">${options('demo',[['','Все заявки'],['1','Демонстрационные']])}</select></label>`}
     <label>С даты<input name="from" type="date" value="${escape(adminFilters.from)}"></label>
     <label>По дату<input name="to" type="date" value="${escape(adminFilters.to)}"></label>
     <button class="button outline" type="submit">Применить</button>
@@ -597,10 +679,10 @@ async function loadRecords() {
 async function navigateRecords(tab,id) {
   adminTab=tab;
   const url = new URL('/admin',location.origin);
-  if (['orders','requests'].includes(tab)) url.searchParams.set('tab',tab);
+  url.searchParams.set('tab',tab);
   if (id) url.searchParams.set('record',id);
   history.replaceState(null,'',url);
-  if (id && adminData.commerceEnabled) {
+  if (id) {
     try { await api('admin/viewed',{id,tab}); }
     catch (error) { notify(error.message); }
   }
@@ -718,8 +800,9 @@ async function loadAdmin() {
   adminData = await api('admin/data');
   const query = new URL(location.href).searchParams;
   const tab = query.get('tab');
-  if (['orders','requests'].includes(tab)) adminTab=tab;
-  if (query.get('record') && adminData.commerceEnabled && ['orders','requests'].includes(adminTab)) {
+  if (['orders','requests','products','menu','launch',...(adminData.access==='owner'?['security']:[])].includes(tab)) adminTab=tab;
+  if (adminTab==='security' && adminData.access!=='owner') adminTab='requests';
+  if (query.get('record') && ['orders','requests'].includes(adminTab)) {
     await api('admin/viewed',{id:query.get('record'),tab:adminTab}).catch(()=>{});
   }
   await loadRecords();
@@ -759,6 +842,13 @@ document.addEventListener('click',event=>{
   if (d.minus && quantity(Number(d.minus),-1)) openCart(`[data-minus="${d.minus}"]`);
   if (d.remove && quantity(Number(d.remove),null)) openCart('.cart-actions .button');
   if (d.action==='cart') openCart();
+  if (d.action==='save-consult') saveConsultDraft();
+  if (d.action==='demo-request') void createDemoRequest(button);
+  if (d.action==='open-consult') void openConsultDraft().catch(error=>notify(error.message));
+  if (d.action==='discard-consult') {
+    try { localStorage.removeItem(draftKey); void openAccount().catch(error=>notify(error.message)); }
+    catch { notify('Браузер не разрешил удалить черновик.'); }
+  }
   if (d.action==='checkout') void openCheckout().catch(error=>notify(error.message));
   if (d.action==='open-account') { accountReturn=''; void openAccount().catch(error=>notify(error.message)); }
   if (d.action==='all-orders') { history.replaceState(null,'',location.pathname); void openAccount().catch(error=>notify(error.message)); }
@@ -788,7 +878,7 @@ document.addEventListener('click',event=>{
     button.disabled=true;
     api('admin/logout',{}).then(()=>{
       adminData=null;
-      adminTab='products';
+      adminTab='requests';
       adminLogin();
     }).catch(error=>notify(error.message)).finally(()=>{button.disabled=false;});
   }
@@ -839,6 +929,8 @@ document.addEventListener('submit',async event=>{
     const message = ['Здравствуйте! Нужна помощь с подбором масла.',
       'Автомобиль: '+vehicle, year && 'Год выпуска: '+year, engine && 'Двигатель: '+engine,
       'Что подобрать: '+categoryName].filter(Boolean).join('\n');
+    const label = 'Открываем WhatsApp. Нажмите «Отправить» в чате магазина.';
+    formStatus(form,label);
     location.assign(whatsappUrl(message));
   }
   if (form.id==='admin-login' || form.id==='admin-credential') {
